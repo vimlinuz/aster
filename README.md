@@ -1,60 +1,64 @@
 # Aster
 
-Aster is a planned native Android media downloader: a clean Android interface
-for the workflow of an existing Linux shell wrapper around `yt-dlp`. The name
-*Aster* replaces the working name *Pull* used in the original project brief;
-paths, archive names and UI labels below are adapted accordingly.
+Aster is a native Android downloader for media you have permission to save.
+Paste an HTTP(S) link or share text to Aster, inspect the preview, choose
+Music or Video, then confirm. No account, advertising, analytics or server
+operated by Aster is involved. Previewing a link contacts the source and
+may fetch artwork before you press Download.
 
-Aster is intended to be minimal, open source, local-only, and free of
-advertisements, analytics, tracking, and account requirements.
+## Install and build
 
----
+Android 10 (API 29) or newer. The universal debug APK targets API 36 and
+includes arm64-v8a, armeabi-v7a, x86 and x86_64. It is large because it
+bundles Python, QuickJS and FFmpeg for all four architectures. Debug signing
+is for local development. Updates require the same signing key.
 
-## Document status: intended design, not verified implementation
+On x86_64 NixOS enable flakes and nix-command. Review the Android SDK terms
+before using this flake, which accepts the SDK license in its Nixpkgs import.
+The first run downloads the locked development environment, Gradle and Maven
+dependencies. Use the repository root.
 
-This README is a **draft specification and roadmap**. It reflects the project
-brief and the agreed development order, not a finished application.
+```sh
+nix develop
+./gradlew assembleDebug
+./gradlew test
+./gradlew lint
+python3 tests/media.py app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
-| Category | Status in this commit |
-| --- | --- |
-| `LICENSE` (MIT, Copyright (c) 2026 vimlinuz) | **Verified** — present in the repository |
-| Repository contents | **Verified** — `LICENSE` and this README only; no app sources, Gradle project, Nix flake, tests, or APK |
-| Every feature, flag, screen, path, and workflow described below | **Intended** — designed, not implemented, built, or tested |
-| Specific dependency versions, Nixpkgs revision, Android min/target SDK, supported ABIs, final build commands and APK output paths | **To be decided and verified by the implementation owner** |
+Enable USB debugging and authorize your own device for the last step. Use
+`adb -s SERIAL` with multiple devices. Alternatively, transfer the APK to
+Android and allow installation from your chosen file manager. With direnv
+and nix-direnv, review .envrc and run `direnv allow`.
 
-Nothing in this document should be read as a claim that a build, unit test,
-lint check, or on-device download has succeeded. Verification results will be
-recorded here only after the implementation owner runs them.
+The shell provides JDK 21, SDK platform 36, Build Tools 36.0.0, platform
+tools including ADB, Python and host FFmpeg. It selects the Nix-compatible
+aapt2 for Gradle. Native code comes prebuilt in AARs, so no local NDK build
+is required. Android Studio can open the root Gradle project with the same
+SDK and JDK. On NixOS launch it from the shell to inherit the environment.
 
----
+## Using Aster
 
-## Overview
+- **Home** shows media details when available. Playlists start with all
+  items selected. Clear selection and check one or more entries for a subset.
+- **Downloads** shows the current transfer, progress, speed and ETA when
+  yt-dlp reports them. Pause stops the process and keeps partial data. Resume
+  starts another request against that data. An unavailable item fails
+  independently. Retry it without repeating the entire batch.
+- **Settings** controls the default mode, per-mode folders, theme, AMOLED
+  background, Wi-Fi policy, result notifications and transfer rate in KiB/s.
+  Rate and destination changes apply to future transfers and newly queued
+  items respectively. The foreground notification remains required while
+  running. Android controls its visibility.
+- Default folders are `Music/Aster/` and `Movies/Aster/`. The system folder
+  picker grants ongoing access to custom trees. Open or share a completed
+  file through Android. Removing its history leaves the file and duplicate
+  record intact. Confirming file deletion removes the file, row and its
+  archive key. Clearing an archive leaves history and files untouched.
+  Download again intentionally bypasses duplicate checks and creates a new file.
 
-Aster will wrap `yt-dlp` and FFmpeg behind a small Kotlin/Jetpack Compose
-application so that media available to a user on their own devices can be
-downloaded, converted, and saved through Android's scoped storage APIs.
-
-Technology direction (intended):
-
-- Kotlin, Jetpack Compose, Material 3
-- Gradle Kotlin DSL
-- `yt-dlp` via `youtubedl-android` or another actively maintained,
-  Android-compatible integration — **integration choice and upstream
-  documentation to be verified before implementation**
-- FFmpeg for audio extraction, conversion, and video remuxing
-- Room for persistent download history, DataStore for preferences
-- Kotlin Coroutines and Flow, ViewModels with StateFlow for UI state
-- Foreground service for background downloads
-- Nix flake for a reproducible terminal-based development environment
-
-Dependencies should be current, stable, mutually compatible, and kept to a
-minimum. Avoid unnecessary abstraction and overengineering.
-
----
-
-## Intended features
-
-### Download modes
+## Download configuration
 
 **Music (default)**
 
@@ -111,249 +115,83 @@ configurable without duplicating them per download mode.
 --convert-thumbnails jpg
 ```
 
-The chosen Android integration's argument API must be used instead of
-constructing shell commands from user input.
+## Architecture and data
 
-### Playlist support
+Source is under `app/src/main/java/dev/aster`.
 
-- Detect playlists automatically and offer the whole playlist or an individual
-  item, including display of title, thumbnail, and item count when available.
-- Allow selecting individual playlist entries.
-- Show current item and overall playlist progress.
-- Process items sequentially by default; skip completed items; continue past
-  unavailable items and report failures.
-- Support retrying failed items independently and resuming interrupted
-  playlists without restarting from the beginning.
+- MainActivity, Downloads and Settings are Material 3 Compose surfaces.
+  AsterModel exposes StateFlow and writes local DataStore preferences.
+- Queue defines Room tasks and a separate archive keyed by extractor and
+  media ID, mode and destination. Generic IDs can be ambiguous, so those
+  keys include a URL digest. The archive replaces separate text files.
+- DownloadService owns one sequential foreground queue. It checks for
+  validated connectivity and applies Wi-Fi restrictions during transfers.
+  Opening the app recovers interrupted rows while preserving paused rows.
+  Notification actions can cancel or retry an item.
+- Engine uses the [Android wrapper](https://github.com/yausername/youtubedl-android)
+  and a list of arguments from Core. Playlist discovery is flat. Each chosen
+  entry runs separately with `--no-playlist --playlist-items 1` after the
+  shared options to avoid downloading a whole list for every row.
+- Storage publishes from a numeric, app-private working directory only after
+  yt-dlp exits successfully with the expected file. Default destinations use
+  [MediaStore](https://developer.android.com/training/data-storage/shared/media)
+  pending rows. Custom folders use new [SAF documents](https://developer.android.com/training/data-storage/shared/documents)
+  with a random suffix. Output names are sanitized. Copy failures trigger
+  best-effort cleanup. Completion and archive insertion share a Room
+  transaction after publication.
 
-### Download archives and resume
+Links and history are local app data and can contain sensitive query strings.
+Use trusted URLs. Aster does not log engine error output or request broad
+storage access. It provides no DRM bypass or login flow.
 
-- Maintain separate, persistent archives for audio and video (intended names
-  `.aster-mp3.archive` and `.aster-video.archive`, adapted from the brief's
-  `.pull-mp3.archive` and `.pull-video.archive`).
-- Identify media by extractor name and media ID so audio and video histories
-  are independent and the same media can be downloaded in both formats.
-- Prevent duplicates within the same mode and destination.
-- Record completion only after successful processing and storage.
-- Preserve partial downloads across app restarts and resume where supported.
-- Provide an explicit "download again" option; never overwrite existing user
-  files.
-- Download and post-process in app-specific temporary storage; publish
-  completed files only after successful post-processing.
+## Limitations
 
-### Android storage integration
+- Site support depends on the embedded yt-dlp (2025.11.12 in wrapper 0.18.1).
+  Site changes, authentication, regional restrictions and unavailable
+  formats can prevent extraction. There is no automatic engine update.
+  Check Settings for runtime versions. Some playlist entries have no
+  usable link or stable identity. Nested playlists are not expanded.
+- Percentage describes the current stream. A separate audio stream can
+  restart at zero. Range resume depends on the server. Interrupted
+  post-processing may need another transfer. Keep room for input streams,
+  converted output and the published copy. A custom provider may expose
+  a document while it is copied or may not index it in other media apps.
+- Android can stop a [data sync foreground service](https://developer.android.com/develop/background-work/services/fgs/timeout).
+  Reopen Aster to resume after process death. A forced stop between file
+  publication and Room commit can leave an untracked file and cause another
+  copy on retry. Removing files outside Aster does not clear archive records.
+- Wi-Fi only governs queued transfers. Metadata and thumbnail requests
+  can still use mobile data. Cancellation during native processing is
+  best effort. No universal device, codec or site compatibility is implied.
 
-- Use scoped storage APIs; default locations `Music/Aster/` and `Movies/Aster/`.
-- Allow custom directories via the Storage Access Framework (SAF).
-- Make completed files visible to other media applications using MediaStore
-  where appropriate.
-- Avoid unnecessary storage permissions, handle insufficient storage
-  gracefully, and clean up obsolete temporary files without deleting resumable
-  files.
+## Maintenance and licensing
 
-### Background downloads
+Review [yt-dlp options](https://github.com/yt-dlp/yt-dlp#usage-and-options)
+and wrapper releases together. Pin library and ffmpeg at the same version
+in app/build.gradle.kts. Verify the packaged Python, QuickJS, FFmpeg,
+yt-dlp and ABI set when upgrading. The wrapper retains its installed
+yt-dlp in app data, so check both upgrades and clean installs. Update
+Gradle with the wrapper task, check [AGP compatibility](https://developer.android.com/build/releases/agp-9-4-0-release-notes),
+and update Nixpkgs with `nix flake update nixpkgs`. Review flake.lock and
+rerun the build and tests.
 
-- Foreground service with a persistent progress notification that survives
-  app minimization.
-- Pause, resume, and cancellation where supported by the underlying engine.
-- Persist the download queue across app restarts and handle network
-  interruptions; respect Android background execution restrictions.
-- Provide retry and cancellation notification actions.
-- Report accurate states: queued, metadata extraction, waiting, downloading,
-  merging, post-processing, paused, completed, failed, and cancelled.
+Original Aster code uses the [MIT license](LICENSE). Kotlin, AndroidX
+and Coil use Apache 2.0. The wrapper is GPL-3.0. The bundled ARM64 FFmpeg
+configuration enables GPL and version 3. See [FFmpeg licensing](https://ffmpeg.org/legal.html)
+and [yt-dlp licensing](https://github.com/yt-dlp/yt-dlp#licensing) for
+component and binary terms. Upstream yt-dlp source is primarily Unlicense.
+Before distributing a combined APK, audit all bundled binaries and
+dependencies including Python, QuickJS, codecs and libraries, retain
+copyrights, notices and license texts, satisfy GPLv3 terms for the combined
+work and provide complete corresponding source including build scripts and
+modifications. This development build is not a distribution compliance bundle.
 
-### Share integration
+## Verification
 
-Register as a share target for text URLs so that sharing a supported URL from
-another app opens Aster with the URL populated, metadata displayed, Music or
-Video selectable, and download starting only after user confirmation. Direct
-clipboard paste will also be supported.
-
----
-
-## User interface direction
-
-The agreed approach is **a minimal UI first**, then a polished version later.
-
-**Phase 1 — minimal UI (first):** a small, functional single-screen experience
-with URL input, paste action, Music/Video choice (Music default), start
-download, and visible download status. No decorative abstractions or
-non-functional buttons.
-
-**Phase 2 — full UI (later):** three primary screens following Material 3
-guidelines, with light/dark themes following the system by default, Material
-You dynamic colors, optional AMOLED black mode, subtle animations,
-edge-to-edge layout, accessible controls, consistent typography and spacing.
-
-- **Home:** Pull/Aster title, URL input, paste, media thumbnail preview,
-  title, creator, duration, Music/Video segmented selector, active download
-  progress, playlist selection where applicable.
-- **Downloads:** active, queued, completed, and failed downloads with progress
-  percentage, speed, estimated time remaining, pause/resume/cancel/retry,
-  open and share file, remove history entry (kept separate from deleting the
-  actual file, which requires confirmation).
-- **Settings:** default download mode, audio and video directories, theme,
-  AMOLED mode, Wi-Fi-only downloads, notification preferences, rate-limiting
-  settings, archive management, yt-dlp version, FFmpeg version, app version,
-  and about/open-source licenses.
-
----
-
-## Intended architecture
-
-```text
-app/
-  data/
-    database/       # Room: history, queue, playlist state
-    preferences/    # DataStore
-    repository/
-  download/
-    DownloadManager
-    DownloadService
-    DownloadQueue
-    DownloadArchive
-    YtDlpEngine
-    DownloadOptions
-  ui/
-    home/
-    downloads/
-    settings/
-    components/
-    theme/
-  model/
-  util/
-```
-
-ViewModels and StateFlow hold UI state. The download engine stays independent
-of the UI so it can be tested and replaced without rewriting screens.
-
-Explicit download states: `Queued`, `Extracting`, `Waiting`, `Downloading`,
-`Processing`, `Paused`, `Completed`, `Failed`, `Cancelled`.
-
----
-
-## Development environment (Nix first)
-
-The Nix flake is the **first deliverable** after this document: it provides the
-required toolchain and dependencies reproducibly from the terminal, without
-machine-specific paths and without requiring Android Studio.
-
-Intended contents: `flake.nix`, `flake.lock`, `.envrc` for direnv, `.gitignore`,
-and the Gradle wrapper. The shell should provide a compatible JDK, Android
-SDK, build tools, platform tools, ADB, and required native build dependencies.
-Exact package sets, versions, and SDK components are for the implementation
-owner to verify against current Nixpkgs and upstream requirements.
-
-Target workflow (commands to be verified by the implementation owner):
-
-```sh
-nix develop
-./gradlew assembleDebug
-./gradlew test
-./gradlew lint
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-Android Studio compatibility should also be maintained; no configuration
-should hardcode machine-specific paths.
-
----
-
-## Supported Android versions and architectures
-
-**To be determined by the implementation owner.** The minimum and target SDK
-levels and supported CPU architectures depend on the chosen `yt-dlp` Android
-integration and FFmpeg native binaries; verify their requirements and document
-the confirmed values here once a debug APK is produced.
-
----
-
-## Security and privacy
-
-Intended safeguards:
-
-- Validate submitted URLs and reject unsupported schemes.
-- Use the integration's argument API to prevent shell command injection.
-- Sanitize filenames and prevent directory traversal.
-- Avoid exposing sensitive URLs in logs.
-- Request only necessary Android permissions.
-- Keep download history and preferences on-device; no remote backend.
-- Support only content the user has permission to download; no DRM
-  circumvention.
-
----
-
-## Testing plan
-
-Meaningful tests are intended for: audio and video argument generation, shared
-download options, URL validation, filename sanitization, archive duplicate
-detection, separate audio/video histories, queue persistence, interrupted
-download recovery, playlist continuation, retry behavior, existing-file
-protection, and storage failures. Integration tests should use local fixtures
-and openly licensed media. **No tests exist yet.**
-
----
-
-## Known limitations
-
-- **Current state:** no application, Nix flake, tests, or APK have been built
-  in this repository yet; all functionality above is planned.
-- **Anticipated constraints to confirm during implementation:** Android
-  background execution limits and OEM restrictions may affect long-running or
-  paused downloads; some videos cannot be remuxed to MP4 without re-encoding
-  and must be reported explicitly; playlist and resume behavior depends on
-  the chosen `yt-dlp` integration; protected/DRM content is out of scope.
-- Screenshots, final build instructions, and a verified list of limitations
-  will be added once the implementation exists.
-
----
-
-## Screenshots
-
-None yet. To be added once the minimal UI is running.
-
----
-
-## Dependency updating
-
-Once dependencies are introduced, record the update process here: check
-upstream releases and documentation for the `yt-dlp` Android integration,
-FFmpeg, Compose, Gradle, Android SDK/platform tools, and Nixpkgs; refresh
-`flake.lock`; run `./gradlew test` and `./gradlew lint`; verify a debug APK on
-a device; and update license notices when upstream licenses or bundled
-binaries change.
-
----
-
-## Third-party licenses
-
-Aster itself is MIT licensed (see `LICENSE`). Third-party notices are **not yet
-compiled** because no dependencies are vendored or declared. Before any
-release, the implementation owner must verify the exact licenses and
-distribution obligations of the selected `yt-dlp` Android integration, bundled
-`yt-dlp` and FFmpeg binaries (which vary by build/configuration), and AndroidX
-/ Compose / Kotlin libraries, and include the required notices here or in a
-dedicated notices file.
-
----
-
-## Implementation order
-
-1. Inspect repository and development environment (verified: MIT `LICENSE`
-   only, no code).
-2. Research current upstream Android integrations for `yt-dlp` and FFmpeg;
-   verify compatibility and licensing.
-3. Establish the Nix flake and reproducible dependency shell.
-4. Scaffold the Android application and implement the download engine with
-   centralized configuration.
-5. Implement storage, archives, queue persistence, and foreground service.
-6. Implement the minimal UI and share target for a working end-to-end path.
-7. Build, test, fix issues, and produce a working debug APK.
-8. Expand to the full three-screen Material 3 UI and remaining features.
-9. Record verified build/test results, supported versions/ABIs, screenshots,
-   known limitations, and third-party license notices in this README.
-
----
-
-## License
-
-MIT — see [LICENSE](LICENSE). Copyright (c) 2026 vimlinuz.
+The host suite covers argument generation, URL and filename handling,
+progress, failed publication cleanup, Room recovery, playlist continuation,
+retry and independent archives. The media smoke test uses a generated CC0
+clip on loopback, the APK's yt-dlp and host FFmpeg. It checks MP3 output,
+MP4 stream codecs and HTTP range resume from an 8 KiB partial file.
+Android device behavior, real sites and artwork embedding remain unverified.
+Screenshots are pending a device run.
