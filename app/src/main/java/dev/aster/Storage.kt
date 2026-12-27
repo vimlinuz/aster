@@ -27,7 +27,7 @@ class Storage(private val resolver: ContentResolver) {
 
     fun publish(task: Task, file: File): String {
         val mode = task.mode
-        val name = safeName(task.title) + "." + mode.extension
+        val name = safeName(task.title) + "." + task.extension
         val custom = task.destination.isNotEmpty()
         fun create(): Uri {
             val uri =
@@ -43,8 +43,8 @@ class Storage(private val resolver: ContentResolver) {
                             " - " +
                             UUID.randomUUID().toString().take(8) +
                             "." +
-                            mode.extension
-                    DocumentsContract.createDocument(resolver, parent, mode.mime, unique)
+                            task.extension
+                    DocumentsContract.createDocument(resolver, parent, task.mime, unique)
                 } else {
                     val collection =
                         if (mode == Mode.Music) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -53,8 +53,11 @@ class Storage(private val resolver: ContentResolver) {
                         collection,
                         ContentValues().apply {
                             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                            put(MediaStore.MediaColumns.MIME_TYPE, mode.mime)
-                            put(MediaStore.MediaColumns.RELATIVE_PATH, mode.folder)
+                            put(MediaStore.MediaColumns.MIME_TYPE, task.mime)
+                            put(
+                                MediaStore.MediaColumns.RELATIVE_PATH,
+                                mode.folder + task.subfolder?.let { "$it/" }.orEmpty(),
+                            )
                             put(MediaStore.MediaColumns.IS_PENDING, 1)
                         },
                     )

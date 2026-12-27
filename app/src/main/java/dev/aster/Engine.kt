@@ -7,7 +7,13 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import org.json.JSONObject
 
-data class Entry(val title: String, val url: String, val key: String)
+data class Entry(
+    val title: String,
+    val url: String,
+    val key: String,
+    val thumbnail: String? = null,
+    val duration: Long = 0,
+)
 
 data class Preview(
     val title: String,
@@ -88,19 +94,16 @@ class YtDlpEngine(private val context: Context) : Engine {
                     item.optString("title").ifBlank { "Item ${index + 1}" },
                     link,
                     archiveKey(extractor, id, link),
+                    item.cover(),
+                    item.optLong("duration"),
                 )
             }
         require(entries.isNotEmpty())
-        val images = root.optJSONArray("thumbnails")
-        val thumbnail =
-            root.optString("thumbnail").ifBlank {
-                images?.optJSONObject(images.length() - 1)?.optString("url").orEmpty()
-            }
         return Preview(
             root.optString("title"),
             root.optString("uploader"),
             root.optLong("duration"),
-            thumbnail.takeIf { validUrl(it) && it.startsWith("https://") },
+            root.cover() ?: entries.first().thumbnail,
             entries,
             items != null,
         )
@@ -119,15 +122,29 @@ class YtDlpEngine(private val context: Context) : Engine {
         require(validUrl(task.url))
         init()
         check(directory.isDirectory || directory.mkdirs())
-        val result = File(directory, "media." + task.mode.extension)
+        val original = task.extension == "original"
+        fun outputs() =
+            if (original) listOf("m4a", "webm", "mp3", "opus").map { File(directory, "media.$it") }
+            else listOf(File(directory, "media." + task.extension))
         val ready = File(directory, "ready")
-        if (ready.exists() && result.length() > 0) return result
+        if (ready.exists())
+            outputs()
+                .singleOrNull { it.length() > 0 }
+                ?.let {
+                    return it
+                }
         // A previous interrupted postprocessor may have left a final-looking file.
-        if (result.exists()) check(result.delete())
+        outputs().filter { it.exists() }.forEach { check(it.delete()) }
         val request =
             YoutubeDLRequest(task.url)
                 .addCommands(
-                    DownloadOptions.arguments(task.mode, rate) +
+                    DownloadOptions.arguments(
+                        task.mode,
+                        rate,
+                        task.extension,
+                        task.quality ?: 0,
+                        task.embed != false,
+                    ) +
                         listOf(
                             "--no-playlist",
                             "--playlist-items",
@@ -142,7 +159,8 @@ class YtDlpEngine(private val context: Context) : Engine {
             YoutubeDL.execute(request, "aster-${task.id}", false) { _, _, line ->
                 parseProgress(line)?.let(progress)
             }
-        check(response.exitCode == 0 && result.length() > 0)
+        check(response.exitCode == 0)
+        val result = outputs().single { it.length() > 0 }
         ready.createNewFile()
         return result
     }
@@ -166,4 +184,11 @@ fun parseProgress(line: String): Progress? {
             .containsMatchIn(line) -> Progress(Stage.Processing)
         else -> null
     }
+}
+
+private fun JSONObject.cover(): String? {
+    val images = optJSONArray("thumbnails")
+    return optString("thumbnail")
+        .ifBlank { images?.optJSONObject(images.length() - 1)?.optString("url").orEmpty() }
+        .takeIf { validUrl(it) && it.startsWith("https://") }
 }

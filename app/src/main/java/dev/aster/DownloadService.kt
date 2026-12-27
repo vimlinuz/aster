@@ -194,8 +194,10 @@ class DownloadService : Service() {
         if (queue.transition(id, Stage.Publishing) == 0) return@supervisorScope
         manager.notify(1, notification(task.copy(stage = Stage.Publishing)))
         try {
-            val uri = withContext(Dispatchers.IO) { app.storage.publish(task, file) }
-            queue.complete(task, uri)
+            val output =
+                if (task.extension == "original") task.copy(format = file.extension) else task
+            val uri = withContext(Dispatchers.IO) { app.storage.publish(output, file) }
+            queue.complete(output, uri)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             queue.update(
