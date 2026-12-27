@@ -79,6 +79,29 @@ class ScreenTest {
                 List(18) { Entry("Signal $it", url, "key$it") },
                 true,
             )
+        val full = requireNotNull(model.preview.value)
+        val summary = full.copy(entries = emptyList(), duration = 0)
+        model.preview.value = summary
+        capture()
+        // An idle queue must persist only the header and leave discovery to the service.
+        val options = DownloadConfig(Mode.Video, "mp4", 720, "", "", true, true)
+        model.enqueue(summary, emptySet(), options, true)
+        val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (model.page.value != 1) {
+            check(System.nanoTime() < deadline)
+            looper.idle()
+            Thread.yield()
+        }
+        val queue = model.app.queue
+        runBlocking {
+            val parent = requireNotNull(queue.nextPlaylist())
+            check(parent.url == url && parent.cursor == 0 && queue.next() == null)
+            queue.mark(parent.id, Stage.Queued, Stage.Discovering)
+            check(queue.append(parent, 0, full.entries))
+            queue.mark(parent.id, Stage.Discovering, Stage.Listed)
+            check(queue.next()?.quality == 720)
+        }
+        model.preview.value = full
         for (page in 0..3) {
             model.page.value = page
             capture()
@@ -94,6 +117,24 @@ class ScreenTest {
             }
             looper.idleFor(Duration.ofMillis(600))
         }
+        model.page.value = 1
+        // Wait for Room paging to deliver the group before opening its detail view.
+        val ready = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        do {
+            check(System.nanoTime() < ready)
+            repeat(4) {
+                looper.idleFor(Duration.ofMillis(250))
+                Thread.yield()
+            }
+            settled()
+            tap(115f, 245f)
+            activity.onBackPressedDispatcher.onBackPressed()
+            looper.idle()
+            if (model.page.value == 1) break
+            model.page.value = 1
+        } while (true)
+        model.page.value = 0
+        settled()
         // Fixed 360 x 800 mdpi viewport. Select items, then Download selected.
         tap(180f, 640f)
         capture()

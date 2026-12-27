@@ -72,6 +72,17 @@ with tempfile.TemporaryDirectory() as directory:
 
     class Fixture(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/playlist":
+                html = b"""<html><head><title>Test playlist</title></head><body>
+                <iframe src="https://www.youtube.com/embed/Abc_123-456"></iframe>
+                <iframe src="https://www.youtube.com/embed/Def_123-456"></iframe>
+                </body></html>"""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(html)))
+                self.end_headers()
+                self.wfile.write(html)
+                return
             start = 8192 if self.headers.get("Range") == "bytes=8192-" else 0
             self.send_response(206 if start else 200)
             if start:
@@ -87,6 +98,36 @@ with tempfile.TemporaryDirectory() as directory:
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         link = f"http://127.0.0.1:{server.server_port}/fixture.mp4"
+        inspect = [
+            sys.executable,
+            engine,
+            "--ignore-config",
+            "--flat-playlist",
+            "--yes-playlist",
+        ]
+        summary = [*inspect, "--playlist-items", "1:0", "--dump-single-json"]
+        assert (
+            json.loads(subprocess.check_output([*summary, link]))["title"] == "fixture"
+        )
+        playlist = link.replace("fixture.mp4", "playlist")
+        header = json.loads(subprocess.check_output([*summary, playlist]))
+        assert header["entries"] == []
+        assert header["title"] == "Test playlist"
+        for start in (1, 2):
+            rows = subprocess.check_output(
+                [
+                    *inspect,
+                    "--lazy-playlist",
+                    "--playlist-start",
+                    str(start),
+                    "--print",
+                    "%(.{id,title,url,webpage_url,ie_key,extractor_key,thumbnail,thumbnails,duration,playlist_index})j",
+                    playlist,
+                ]
+            )
+            assert [
+                json.loads(line)["playlist_index"] for line in rows.splitlines()
+            ] == list(range(start, 3))
         common = [
             sys.executable,
             engine,
