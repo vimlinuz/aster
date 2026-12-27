@@ -71,9 +71,7 @@ fun Transfer(
             Text(
                 details,
                 style = MaterialTheme.typography.bodySmall,
-                color =
-                    if (stage == Stage.Failed) palette.onErrorContainer
-                    else palette.onSurfaceVariant,
+                color = if (stage == Stage.Failed) palette.error else palette.onSurfaceVariant,
             )
         }
         if (small && task.percent >= 0)
@@ -82,7 +80,7 @@ fun Transfer(
                 color = palette.primary,
                 style = MaterialTheme.typography.labelMedium,
             )
-        actions()
+        if (!stage.active || small) actions()
     }
     if (stage.active) {
         Spacer(Modifier.height(12.dp))
@@ -90,16 +88,23 @@ fun Transfer(
         if (task.percent < 0) LinearProgressIndicator(bar)
         else LinearProgressIndicator({ task.percent / 100f }, bar)
         if (!small) {
-            Text(
-                listOfNotNull(
-                        batchLabel,
-                        if (task.percent >= 0) "${task.percent}%" else null,
-                        task.detail.takeIf { it.isNotBlank() },
-                    )
-                    .joinToString(" · "),
-                Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.labelSmall,
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    listOfNotNull(
+                            batchLabel,
+                            if (task.percent >= 0) "${task.percent}%" else null,
+                            task.detail.takeIf { it.isNotBlank() },
+                        )
+                        .joinToString(" · "),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                actions()
+            }
         }
     }
 }
@@ -112,7 +117,6 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
         rememberSaveable(history) {
             mutableStateOf(if (history) DownloadFilter.Completed else DownloadFilter.All)
         }
-    val context = LocalContext.current
     val active = list.running || list.queued
     Header(if (history) "History" else "Downloads") {
         if (!history) {
@@ -169,7 +173,8 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                             tint = palette.primary,
                         )
                         Text(
-                            if (filter == DownloadFilter.All) "Downloads will appear here"
+                            if (history) "Completed downloads will appear here"
+                            else if (filter == DownloadFilter.All) "Downloads will appear here"
                             else "No ${filter.name.lowercase()} downloads",
                             Modifier.padding(top = 12.dp),
                             color = palette.onSurfaceVariant,
@@ -190,146 +195,25 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                     } else {
                         Spacer(
                             Modifier.fillMaxWidth()
-                                .height(if (filter == DownloadFilter.Completed) 134.dp else 84.dp)
+                                .height(84.dp)
                                 .background(palette.surfaceContainer, round)
                         )
                     }
                     return@items
                 }
                 val stage = task.stage
-                var menu by remember { mutableStateOf(false) }
-                fun launch(intent: Intent) {
-                    runCatching {
-                            context.startActivity(
-                                Intent.createChooser(
-                                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                    null,
-                                )
-                            )
-                        }
-                        .onFailure { model.message("Unable to open file") }
-                }
                 Surface(
                     shape = round,
-                    color =
-                        when (stage) {
-                            Stage.Failed -> palette.errorContainer
-                            Stage.Queued,
-                            Stage.Processing -> palette.surfaceContainerLow
-                            else -> palette.surfaceContainer
-                        },
+                    color = if (stage == Stage.Failed) palette.error.copy(alpha = .07f) else glass,
+                    border =
+                        if (stage == Stage.Failed)
+                            BorderStroke(1.dp, palette.error.copy(alpha = .32f))
+                        else glassEdge,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Transfer(model, task, if (stage.active) list.batchLabel else null) {
-                            if (stage != Stage.Publishing) {
-                                if (stage.active)
-                                    IconButton({ model.change(task, Stage.Paused) }) {
-                                        Icon(Icons.Outlined.Pause, "Pause", tint = palette.primary)
-                                    }
-                                if (stage == Stage.Failed || stage == Stage.Paused)
-                                    TextButton(
-                                        { model.change(task, Stage.Queued) },
-                                        contentPadding = PaddingValues(4.dp),
-                                    ) {
-                                        Text(if (stage == Stage.Failed) "Retry" else "Resume")
-                                    }
-                                Box {
-                                    IconButton({ menu = true }, Modifier.width(32.dp)) {
-                                        Icon(Icons.Outlined.MoreVert, "Options")
-                                    }
-                                    DropdownMenu(menu, { menu = false }) {
-                                        @Composable
-                                        fun option(label: String, action: () -> Unit) {
-                                            DropdownMenuItem(
-                                                text = { Text(label) },
-                                                onClick = {
-                                                    menu = false
-                                                    action()
-                                                },
-                                            )
-                                        }
-                                        if (stage == Stage.Queued)
-                                            option("Pause") { model.change(task, Stage.Paused) }
-                                        if (
-                                            stage.active ||
-                                                stage == Stage.Queued ||
-                                                stage == Stage.Paused
-                                        )
-                                            option("Cancel") { model.change(task, Stage.Cancelled) }
-                                        if (!stage.active && stage != Stage.Queued) {
-                                            if (stage != Stage.Paused && stage != Stage.Failed)
-                                                option(
-                                                    if (stage == Stage.Cancelled) "Retry"
-                                                    else "Download again"
-                                                ) {
-                                                    model.change(task, Stage.Queued)
-                                                }
-                                            if (task.uri != null)
-                                                option("Delete file") { deleting = task }
-                                            option("Remove history") { model.remove(task, false) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        task.uri?.let { address ->
-                            val uri = Uri.parse(address)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilledTonalButton(
-                                    {
-                                        launch(
-                                            Intent(Intent.ACTION_VIEW)
-                                                .setDataAndType(uri, task.mime)
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(10.dp),
-                                ) {
-                                    ActionLabel(Icons.Outlined.PlayArrow, "Open file")
-                                }
-                                TextButton(
-                                    {
-                                        val folder =
-                                            if (task.destination.isEmpty())
-                                                DocumentsContract.buildDocumentUri(
-                                                    "com.android.externalstorage.documents",
-                                                    "primary:" +
-                                                        (task.mode.folder +
-                                                                task.subfolder.orEmpty())
-                                                            .trimEnd('/'),
-                                                )
-                                            else
-                                                Uri.parse(task.destination).let {
-                                                    DocumentsContract.buildDocumentUriUsingTree(
-                                                        it,
-                                                        DocumentsContract.getTreeDocumentId(it),
-                                                    )
-                                                }
-                                        launch(
-                                            Intent(Intent.ACTION_VIEW)
-                                                .setDataAndType(
-                                                    folder,
-                                                    DocumentsContract.Document.MIME_TYPE_DIR,
-                                                )
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(8.dp),
-                                ) {
-                                    ActionLabel(Icons.Outlined.Folder, "Folder")
-                                }
-                                TextButton(
-                                    {
-                                        launch(
-                                            Intent(Intent.ACTION_SEND)
-                                                .setType(task.mime)
-                                                .putExtra(Intent.EXTRA_STREAM, uri)
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(8.dp),
-                                ) {
-                                    ActionLabel(Icons.Outlined.Share, "Share")
-                                }
-                            }
+                            TransferActions(model, task) { deleting = task }
                         }
                     }
                 }
@@ -351,5 +235,110 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
             },
             dismissButton = { TextButton({ deleting = null }) { Text("Keep") } },
         )
+    }
+}
+
+@Composable
+private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
+    val context = LocalContext.current
+    val stage = task.stage
+    var menu by remember { mutableStateOf(false) }
+    fun launch(intent: Intent) {
+        runCatching {
+                context.startActivity(
+                    Intent.createChooser(
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        null,
+                    )
+                )
+            }
+            .onFailure { model.message("Unable to open file") }
+    }
+    if (stage != Stage.Publishing) {
+        if (stage.active)
+            FilledTonalIconButton({ model.change(task, Stage.Paused) }) {
+                Icon(Icons.Outlined.Pause, "Pause", tint = palette.primary)
+            }
+        if (stage.active)
+            FilledTonalIconButton({ model.change(task, Stage.Cancelled) }) {
+                Icon(Icons.Outlined.Close, "Cancel download")
+            }
+        if (stage == Stage.Failed || stage == Stage.Paused)
+            TextButton(
+                { model.change(task, Stage.Queued) },
+                contentPadding = PaddingValues(4.dp),
+            ) {
+                Text(if (stage == Stage.Failed) "Retry" else "Resume")
+            }
+        if (!stage.active)
+            Box {
+                IconButton({ menu = true }) {
+                    Icon(Icons.Outlined.MoreVert, "Options")
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    @Composable
+                    fun option(label: String, action: () -> Unit) {
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                menu = false
+                                action()
+                            },
+                        )
+                    }
+                    if (stage == Stage.Queued) option("Pause") { model.change(task, Stage.Paused) }
+                    if (stage == Stage.Queued || stage == Stage.Paused)
+                        option("Cancel") {
+                            model.change(task, Stage.Cancelled)
+                        }
+                    if (stage != Stage.Queued) {
+                        if (stage != Stage.Paused && stage != Stage.Failed)
+                            option(if (stage == Stage.Cancelled) "Retry" else "Download again") {
+                                model.change(task, Stage.Queued)
+                            }
+                        task.uri?.let { address ->
+                            val uri = Uri.parse(address)
+                            option("Open file") {
+                                launch(Intent(Intent.ACTION_VIEW).setDataAndType(uri, task.mime))
+                            }
+                            option("Open folder") {
+                                val folder =
+                                    if (task.destination.isEmpty())
+                                        DocumentsContract.buildDocumentUri(
+                                            "com.android.externalstorage.documents",
+                                            "primary:" +
+                                                (task.mode.folder + task.subfolder.orEmpty())
+                                                    .trimEnd('/'),
+                                        )
+                                    else
+                                        Uri.parse(task.destination).let {
+                                            DocumentsContract.buildDocumentUriUsingTree(
+                                                it,
+                                                DocumentsContract.getTreeDocumentId(it),
+                                            )
+                                        }
+                                launch(
+                                    Intent(Intent.ACTION_VIEW)
+                                        .setDataAndType(
+                                            folder,
+                                            DocumentsContract.Document.MIME_TYPE_DIR,
+                                        )
+                                )
+                            }
+                            option("Share") {
+                                launch(
+                                    Intent(Intent.ACTION_SEND)
+                                        .setType(task.mime)
+                                        .putExtra(Intent.EXTRA_STREAM, uri)
+                                )
+                            }
+                            option("Delete file") { delete() }
+                        }
+                        option("Remove history") {
+                            model.remove(task, false)
+                        }
+                    }
+                }
+            }
     }
 }
