@@ -47,7 +47,11 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
 ## Using Aster
 
 - **Home** shows media details when available. Playlists start with all
-  items selected. Clear selection and check one or more entries for a subset.
+  items selected. Open Select items to search, invert or deselect visible rows.
+  Skip downloaded checks the archive for the final mode and destination.
+- **Download** opens the configuration sheet. Choose a mode, format, quality,
+  folder and metadata options. Add to queue appends to a running queue or
+  leaves an idle queue ready for Resume queue. Reopening Aster resumes pending work.
 - **Downloads** shows the current transfer, progress, speed and ETA when
   yt-dlp reports them. Pause stops the process and keeps partial data. Resume
   starts another request against that data. An unavailable item fails
@@ -65,6 +69,12 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   Download again intentionally bypasses duplicate checks and creates a new file.
 
 ## Download configuration
+
+The defaults are shown below. Music also supports M4A, Opus and original
+audio streams (M4A, WebM, MP3 or Opus when available). Video also supports
+MKV and optional resolution limits. Playlist subfolders and numbering apply
+to the default storage folders. Duplicate checks use mode and destination,
+so use Download again to save another format of an archived item.
 
 **Music (default)**
 
@@ -146,7 +156,7 @@ Source is under `app/src/main/java/dev/aster`.
   best-effort cleanup. Completion and archive insertion share a Room
   transaction after publication.
 
-Links and history are local app data and can contain sensitive query strings.
+Links, artwork URLs and history are local app data and can contain sensitive query strings.
 Use trusted URLs. Aster does not log engine error output or request broad
 storage access. It provides no DRM bypass or login flow.
 
@@ -200,4 +210,5 @@ retry and independent archives. The media smoke test uses a generated CC0
 clip on loopback, the APK's yt-dlp and host FFmpeg. It checks MP3 output,
 MP4 stream codecs and HTTP range resume from an 8 KiB partial file.
 Android device behavior, real sites and artwork embedding remain unverified.
-Screenshots are pending a device run.
+The host UI smoke test renders the main tabs, playlist and download sheet
+with Robolectric at 360 × 800 dp. Physical device checks are still needed.
