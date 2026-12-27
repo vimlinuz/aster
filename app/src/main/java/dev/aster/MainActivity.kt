@@ -85,7 +85,7 @@ internal fun Screens(model: AsterModel) {
             val base =
                 if (Build.VERSION.SDK_INT >= 31 && dynamic) {
                     if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                } else lavender(dark)
+                } else asterColors(dark)
             if (amoled) base.copy(background = Color.Black, surface = Color.Black) else base
         }
     BackHandler(page != 0) { model.page.value = 0 }
@@ -94,7 +94,11 @@ internal fun Screens(model: AsterModel) {
         typography = asterType,
     ) {
         Surface(Modifier.fillMaxSize()) {
-            Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            Box(
+                Modifier.then(if (amoled || dynamic) Modifier else Modifier.ambient(dark))
+                    .safeDrawingPadding(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 var playlist by rememberSaveable(page) { mutableStateOf(false) }
                 Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(horizontal = 16.dp)) {
                     key(page) {

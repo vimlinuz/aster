@@ -12,7 +12,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.*
@@ -23,24 +27,16 @@ import coil.compose.AsyncImage
 val palette
     @Composable get() = MaterialTheme.colorScheme
 val round = RoundedCornerShape(20.dp)
-private val display =
-    FontFamily(
-        Font(
-            R.font.wixmadefordisplay,
-            FontWeight.SemiBold,
-            variationSettings = FontVariation.Settings(FontVariation.weight(600)),
-        )
-    )
 private val body =
     FontFamily(
-        Font(R.font.instrumentsans),
+        Font(R.font.plusjakartasans),
         Font(
-            R.font.instrumentsans,
+            R.font.plusjakartasans,
             FontWeight.SemiBold,
             variationSettings = FontVariation.Settings(FontVariation.weight(600)),
         ),
     )
-val mono = FontFamily(Font(R.font.sourcecodepro))
+val mono = FontFamily(Font(R.font.jetbrainsmono))
 
 private fun style(size: Int, height: Int, family: FontFamily = body, bold: Boolean = false) =
     TextStyle(
@@ -52,8 +48,8 @@ private fun style(size: Int, height: Int, family: FontFamily = body, bold: Boole
 
 val asterType =
     Typography(
-        headlineMedium = style(24, 32, display, true),
-        titleLarge = style(19, 25, display, true),
+        headlineMedium = style(28, 34, body, true),
+        titleLarge = style(24, 30, body, true),
         titleMedium = style(16, 22, body, true),
         titleSmall = style(14, 20, body, true),
         bodyLarge = style(16, 22),
@@ -64,41 +60,109 @@ val asterType =
         labelSmall = style(11, 16, mono),
     )
 
-fun lavender(dark: Boolean) =
+fun asterColors(dark: Boolean) =
     if (dark)
         darkColorScheme(
-            primary = Color(0xFFCEBDFF),
-            onPrimary = Color(0xFF372070),
-            secondary = Color(0xFFCCC1E7),
-            secondaryContainer = Color(0xFF4A4262),
-            onSecondaryContainer = Color(0xFFDED2FA),
-            background = Color(0xFF141318),
-            surface = Color(0xFF141318),
-            surfaceContainerLow = Color(0xFF1C1B20),
-            surfaceContainer = Color(0xFF211F24),
-            surfaceContainerHigh = Color(0xFF2B292F),
-            surfaceContainerHighest = Color(0xFF36343A),
-            onSurface = Color(0xFFE6E1E8),
-            onSurfaceVariant = Color(0xFFCAC4D2),
-            outlineVariant = Color(0xFF494550),
+            primary = Color(0xFFF5F5F5),
+            onPrimary = Color(0xFF111111),
+            primaryContainer = Color(0xFF262626),
+            onPrimaryContainer = Color(0xFFF5F5F5),
+            secondary = Color(0xFFD4D4D8),
+            onSecondary = Color(0xFF111111),
+            secondaryContainer = Color(0xFF1F1F23),
+            onSecondaryContainer = Color(0xFFE4E4E7),
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+            errorContainer = Color(0xFF5C1B1B),
+            onErrorContainer = Color(0xFFFFDAD6),
+            background = Color(0xFF0A0A0A),
+            onBackground = Color(0xFFF5F5F5),
+            surface = Color(0xFF0A0A0A),
+            surfaceContainerLowest = Color(0xFF050505),
+            surfaceContainerLow = Color(0xFF101010),
+            surfaceContainer = Color(0xFF141414),
+            surfaceContainerHigh = Color(0xFF191919),
+            surfaceContainerHighest = Color(0xFF222222),
+            onSurface = Color(0xFFF5F5F5),
+            onSurfaceVariant = Color(0xFFA1A1AA),
+            outline = Color(0xFFA1A1AA),
+            outlineVariant = Color(0xFF27272A),
+            inverseSurface = Color(0xFFF5F5F5),
+            inverseOnSurface = Color(0xFF111111),
         )
     else
         lightColorScheme(
-            primary = Color(0xFF624D9D),
-            onPrimary = Color.White,
-            secondary = Color(0xFF62597B),
-            secondaryContainer = Color(0xFFE3D7FF),
-            onSecondaryContainer = Color(0xFF51446D),
-            background = Color(0xFFFDF7FF),
-            surface = Color(0xFFFDF7FF),
-            surfaceContainerLow = Color(0xFFF8F2F9),
-            surfaceContainer = Color(0xFFF2ECF4),
-            surfaceContainerHigh = Color(0xFFECE6EE),
-            surfaceContainerHighest = Color(0xFFE6E1E8),
-            onSurface = Color(0xFF1C1B20),
-            onSurfaceVariant = Color(0xFF494550),
-            outlineVariant = Color(0xFFCAC4D2),
+            primary = Color(0xFF111111),
+            onPrimary = Color(0xFFF5F5F5),
+            primaryContainer = Color(0xFFE4E4E7),
+            onPrimaryContainer = Color(0xFF111111),
+            secondary = Color(0xFF52525B),
+            onSecondary = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFFEAEAEF),
+            onSecondaryContainer = Color(0xFF18181B),
+            error = Color(0xFFBA1A1A),
+            onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410002),
+            background = Color(0xFFF8F8FA),
+            onBackground = Color(0xFF111111),
+            surface = Color(0xFFF8F8FA),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFFFFFFF),
+            surfaceContainer = Color(0xFFF2F2F5),
+            surfaceContainerHigh = Color(0xFFEAEAEF),
+            surfaceContainerHighest = Color(0xFFE2E2E8),
+            onSurface = Color(0xFF111111),
+            onSurfaceVariant = Color(0xFF52525B),
+            outline = Color(0xFF52525B),
+            outlineVariant = Color(0xFFE4E4E7),
+            inverseSurface = Color(0xFF101010),
+            inverseOnSurface = Color(0xFFF5F5F5),
         )
+
+val darkSurface
+    @Composable get() = palette.background.luminance() < .5f
+val glass
+    @Composable get() = Color.White.copy(alpha = if (darkSurface) .065f else .72f)
+val glassEdge
+    @Composable get() = BorderStroke(1.dp, Color.White.copy(alpha = if (darkSurface) .12f else .7f))
+
+fun Modifier.ambient(dark: Boolean) = drawWithCache {
+    fun pool(x: Float, y: Float, core: Color, edge: Color) =
+        Brush.radialGradient(
+            0f to core,
+            .57f to edge,
+            1f to edge.copy(alpha = 0f),
+            center = Offset(size.width * x, size.height * y),
+            radius = size.maxDimension * .69f,
+        )
+    val blue =
+        pool(
+            .92f,
+            .06f,
+            Color(0xff4285f4).copy(alpha = if (dark) .14f else .09f),
+            Color(0x0d67e8f9),
+        )
+    val violet =
+        pool(
+            .06f,
+            .44f,
+            Color(0xff8b5cf6).copy(alpha = if (dark) .13f else .07f),
+            Color(0xffec4899).copy(alpha = if (dark) .05f else .03f),
+        )
+    val peach =
+        pool(
+            .86f,
+            .9f,
+            Color(0xffffab76).copy(alpha = if (dark) .10f else .08f),
+            if (dark) Color(0x0a4285f4) else Color(0x0867e8f9),
+        )
+    onDrawBehind {
+        drawRect(peach)
+        drawRect(violet)
+        drawRect(blue)
+    }
+}
 
 @Composable
 fun Header(title: String, brand: Boolean = false, actions: @Composable () -> Unit = {}) {
@@ -107,17 +171,23 @@ fun Header(title: String, brand: Boolean = false, actions: @Composable () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (brand) {
-            Surface(shape = RoundedCornerShape(16.dp), color = palette.secondaryContainer) {
+            Surface(shape = CircleShape, color = glass, border = glassEdge) {
                 Icon(
-                    androidx.compose.ui.res.painterResource(R.drawable.aster_mark),
+                    androidx.compose.ui.res.painterResource(R.drawable.aster_star),
                     null,
-                    Modifier.padding(7.dp).size(28.dp),
+                    Modifier.padding(8.dp).size(20.dp),
                     tint = palette.primary,
                 )
             }
             Spacer(Modifier.width(12.dp))
         }
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+        Text(
+            title,
+            Modifier.weight(1f),
+            style =
+                if (brand) MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp)
+                else MaterialTheme.typography.headlineMedium,
+        )
         actions()
     }
 }
@@ -189,11 +259,14 @@ fun Setting(
 }
 
 @Composable
-fun Pill(label: String, active: Boolean = false, click: () -> Unit) {
+fun Pill(label: String, active: Boolean = false, strong: Boolean = false, click: () -> Unit) {
     Surface(
         onClick = click,
         shape = CircleShape,
-        color = if (active) palette.secondaryContainer else palette.surfaceContainerLow,
+        color =
+            if (active && strong) palette.primary
+            else if (active) palette.primaryContainer else glass,
+        contentColor = if (active && strong) palette.onPrimary else palette.onSurface,
         border = if (active) null else BorderStroke(1.dp, palette.outlineVariant),
     ) {
         Text(

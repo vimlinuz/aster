@@ -246,7 +246,7 @@ fun Settings(model: AsterModel, prefs: Preferences) {
                         }
                         else ->
                             Text(
-                                "Download only media you have permission to save. History stays on this device. Previews contact the source and artwork providers.\n\nAster source · MIT\nAndroidX, Kotlin, Coil · Apache 2.0\nWix Madefor Display, Instrument Sans, Source Code Pro · OFL 1.1\nyoutubedl-android · GPLv3\nyt-dlp source · Unlicense\nFFmpeg · LGPL/GPL depending on build. See README for distribution terms."
+                                "Download only media you have permission to save. History stays on this device. Previews contact the source and artwork providers.\n\nAster source · MIT\nAndroidX, Kotlin, Coil · Apache 2.0\nPlus Jakarta Sans, JetBrains Mono · OFL 1.1\nyoutubedl-android · GPLv3\nyt-dlp source · Unlicense\nFFmpeg · LGPL/GPL depending on build. See README for distribution terms."
                             )
                     }
                 }
