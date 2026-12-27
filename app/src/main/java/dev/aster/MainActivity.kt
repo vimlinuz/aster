@@ -374,7 +374,7 @@ private fun ColumnScope.Home(
                         shape = round,
                         color = palette.surfaceContainer,
                     ) {
-                        Column(Modifier.padding(16.dp)) { Transfer(task, small = true) }
+                        Column(Modifier.padding(16.dp)) { Transfer(model, task, small = true) }
                     }
                 }
             }

@@ -111,6 +111,8 @@ class DownloadService : Service() {
                         else -> "Download failed. Check availability, connection and free space."
                     }
                 queue.transition(task.id, Stage.Failed, message)
+            } finally {
+                app.liveTransfer.value = null
             }
             current = null
             val result = queue.get(task.id) ?: continue
@@ -166,7 +168,7 @@ class DownloadService : Service() {
         while (!work.isCompleted) {
             val p = progress.get()
             val running =
-                if (previous == p) queue.get(id)?.stage?.active == true
+                if (previous?.stage == p.stage) queue.get(id)?.stage?.active == true
                 else queue.transition(id, p.stage, p.detail, p.percent) == 1
             if (
                 !running ||
@@ -176,12 +178,9 @@ class DownloadService : Service() {
                 interrupted = true
                 withContext(Dispatchers.IO) { app.engine.stop(id) }
             } else if (previous != p) {
-                manager.notify(
-                    1,
-                    notification(
-                        task.copy(stage = p.stage, percent = p.percent, detail = p.detail)
-                    ),
-                )
+                val live = task.copy(stage = p.stage, percent = p.percent, detail = p.detail)
+                app.liveTransfer.value = live
+                manager.notify(1, notification(live))
                 previous = p
             }
             delay(600)

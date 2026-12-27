@@ -25,6 +25,8 @@ class Aster : Application() {
             .build()
             .queue()
     }
+    // Only the running transfer needs transient speed and percentage updates.
+    val liveTransfer = kotlinx.coroutines.flow.MutableStateFlow<Task?>(null)
     val engine by lazy { YtDlpEngine(this) }
     val storage by lazy { Storage(contentResolver) }
 

@@ -19,12 +19,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun Transfer(
-    task: Task,
+    model: AsterModel,
+    saved: Task,
     batchLabel: String? = null,
     small: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
-    val stage = task.stage
+    val stage = saved.stage
+    val task =
+        if (stage.active) {
+            val live by model.app.liveTransfer.collectAsStateWithLifecycle()
+            live?.takeIf { it.id == saved.id && it.stage == stage } ?: saved
+        } else saved
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -181,7 +187,7 @@ fun Downloads(model: AsterModel) {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Transfer(task, if (stage.active) list.batchLabel else null) {
+                        Transfer(model, task, if (stage.active) list.batchLabel else null) {
                             if (stage != Stage.Publishing) {
                                 if (stage.active)
                                     IconButton({ model.change(task, Stage.Paused) }) {
