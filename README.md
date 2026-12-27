@@ -47,6 +47,40 @@ aapt2 for Gradle. Native code comes prebuilt in AARs, so no local NDK build
 is required. Android Studio can open the root Gradle project with the same
 SDK and JDK. On NixOS launch it from the shell to inherit the environment.
 
+## GitHub releases
+
+[Android CI and release](.github/workflows/android.yml) checks pull requests
+to `main` and pushes to `main`. It runs the version tests, Android unit
+tests, lint, a minified release build and the local media smoke test.
+Ordinary changes only run checks. Pull requests never receive signing secrets.
+
+Before the first public release, review the distribution requirements below.
+Use a dedicated Android release keystore, keep a secure backup outside Git,
+and configure these GitHub Actions repository secrets under **Settings →
+Secrets and variables → Actions**.
+
+| Secret                      | Value                                  |
+| --------------------------- | -------------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | Base64 encoding of the binary keystore |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password                      |
+| `ANDROID_KEY_ALIAS`         | Signing key alias                      |
+| `ANDROID_KEY_PASSWORD`      | Private key password                   |
+
+For example, from the repository root with an authenticated GitHub CLI,
+use `base64 -w 0 /path/to/aster.jks | gh secret set ANDROID_KEYSTORE_BASE64`
+on Linux. Use the same signing key for future updates. Local debug and
+optimized APKs use a different key and cannot update a release installation.
+
+To publish, change both literals in [app/build.gradle.kts](app/build.gradle.kts)
+in the same push. For example, set `versionName = "0.2.0"` and increase
+`versionCode` from 1 to 2. Use a fresh version name for each release.
+After checks pass on `main`, a separate job verifies the package and version,
+signs and verifies the APK, and publishes `Aster-0.2.0.apk` and its
+`.sha256` checksum under tag `v0.2.0`. A suffix such as `-rc.1` marks a
+prerelease. If signing secrets are missing, configure them and rerun the
+failed release job while the unsigned artifact is available (three days),
+or rerun all jobs on the original push.
+
 ## Formatting
 
 Run `nix fmt` from the repository root or `treefmt` in the development shell.
