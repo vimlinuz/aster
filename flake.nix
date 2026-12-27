@@ -15,7 +15,7 @@
     home = "${sdk}/libexec/android-sdk";
   in {
     devShells.${system}.default = pkgs.mkShell {
-      packages = [ pkgs.jdk21_headless sdk pkgs.unzip ];
+      packages = [ pkgs.jdk21_headless sdk pkgs.unzip pkgs.python3 pkgs.ffmpeg-headless ];
       JAVA_HOME = pkgs.jdk21_headless.home;
       ANDROID_HOME = home;
       ANDROID_SDK_ROOT = home;
