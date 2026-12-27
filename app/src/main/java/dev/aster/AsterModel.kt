@@ -38,6 +38,30 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { app.preferences.edit { it[key] = value } }
     }
 
+    fun clearHistory() {
+        viewModelScope.launch { queue.clearHistory() }
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun clearArtwork() {
+        viewModelScope.launch {
+            val loader = coil.Coil.imageLoader(app)
+            loader.memoryCache?.clear()
+            withContext(Dispatchers.IO) { loader.diskCache?.clear() }
+        }
+    }
+
+    fun pauseAll() {
+        viewModelScope.launch { queue.pauseAll() }
+    }
+
+    fun resumeAll() {
+        viewModelScope.launch {
+            queue.resumeAll()
+            start()
+        }
+    }
+
     fun input(text: String) {
         lookup?.cancel()
         url.value = text.trim()

@@ -1,97 +1,293 @@
 package dev.aster
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
 
 @Composable
+private fun Section(title: String) {
+    HorizontalDivider(color = palette.outlineVariant.copy(alpha = .55f))
+    Text(
+        title,
+        Modifier.padding(top = 18.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = palette.primary,
+    )
+}
+
+@Composable
 fun Settings(model: AsterModel, prefs: Preferences) {
-    Column(
-        Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    var dialog by rememberSaveable { mutableStateOf("") }
+    val versions by model.versions.collectAsState()
+    val mode = if (prefs[defaultVideo] == true) Mode.Video else Mode.Music
+    val pickerMusic = folderPicker(model) { model.set(musicFolder, it) }
+    val pickerVideo = folderPicker(model) { model.set(videoFolder, it) }
+    val rate = prefs[rateLimit] ?: 0
+    @Composable
+    fun toggle(
+        key: Preferences.Key<Boolean>,
+        icon: ImageVector,
+        title: String,
+        detail: String,
+        default: Boolean = false,
     ) {
-        Text("Default mode")
-        Choices(listOf("Music", "Video"), if (prefs[defaultVideo] == true) "Video" else "Music") {
-            model.set(defaultVideo, it == "Video")
-        }
-        Mode.entries.forEach { mode ->
-            val key = if (mode == Mode.Music) musicFolder else videoFolder
-            val picker =
-                rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri
-                    ->
-                    if (uri != null)
-                        runCatching {
-                                model.app.contentResolver.takePersistableUriPermission(
-                                    uri,
-                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                )
-                                model.set(key, uri.toString())
-                            }
-                            .onFailure { model.message("Cannot retain folder access") }
-                }
-            Text("$mode · " + prefs[key].orEmpty().ifBlank { mode.folder })
-            Row {
-                TextButton({ picker.launch(null) }) { Text("Choose folder") }
-                TextButton({ model.set(key, "") }) { Text("Use default") }
-            }
-        }
-        HorizontalDivider()
-        Choices(listOf("System", "Light", "Dark"), prefs[theme] ?: "System") {
-            model.set(theme, it)
-        }
-        listOf(
-                black to "AMOLED black in dark mode",
-                wifiOnly to "Wi-Fi only",
-                alerts to "Result notifications",
+        val on = prefs[key] ?: default
+        Setting(icon, title, detail, { model.set(key, !on) }) { Checkbox(on, null) }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 108.dp)) {
+        Header("Settings")
+        Section("Appearance")
+        Setting(
+            Icons.Outlined.Contrast,
+            "Theme",
+            prefs[theme] ?: "Follow system",
+            { dialog = "Theme" },
+        )
+        toggle(black, Icons.Outlined.DarkMode, "AMOLED mode", "Pure black surfaces in dark theme")
+        if (Build.VERSION.SDK_INT >= 31)
+            toggle(
+                dynamicColors,
+                Icons.Outlined.Palette,
+                "Dynamic colors",
+                "Material You wallpaper palette",
             )
-            .forEach { (key, title) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f))
-                    Switch(prefs[key] ?: (key == alerts), { model.set(key, it) })
+        toggle(
+            reduceMotion,
+            Icons.Outlined.Animation,
+            "Reduce animations",
+            "Minimize transitions between screens",
+        )
+        Section("Downloads")
+        Setting(
+            Icons.Outlined.Tune,
+            "Defaults",
+            "$mode • ${mode.extension.uppercase()} (Best available)",
+            { dialog = "Defaults" },
+        )
+        Setting(
+            Icons.Outlined.Folder,
+            "Download directories",
+            Mode.entries.joinToString(" • ") { folderLabel(prefs[it.folderKey()].orEmpty(), it) },
+            { dialog = "Download directories" },
+        )
+        toggle(
+            askLocation,
+            Icons.Outlined.FolderOpen,
+            "Ask for save location",
+            "Confirm destination before each download",
+        )
+        toggle(
+            alerts,
+            Icons.Outlined.Notifications,
+            "Result notifications",
+            "Notify when a download finishes or fails",
+            true,
+        )
+        Section("Playlist & Metadata")
+        toggle(
+            playlistFolders,
+            Icons.Outlined.CreateNewFolder,
+            "Create playlist subfolders",
+            "Number items in default storage folders",
+        )
+        toggle(
+            embedTags,
+            Icons.Outlined.Image,
+            "Embed thumbnails & metadata",
+            "Cover art, tags and available chapters",
+            true,
+        )
+        Section("Network")
+        toggle(wifiOnly, Icons.Outlined.Wifi, "Wi-Fi only", "Pause transfers outside Wi-Fi")
+        Setting(
+            Icons.Outlined.Speed,
+            "Rate limits & retries",
+            "10 retries • 1 concurrent • " + if (rate > 0) "$rate KiB/s" else "Unlimited",
+            { dialog = "Rate limit" },
+        )
+        Section("Storage")
+        Setting(
+            Icons.Outlined.CleaningServices,
+            "Clear cache",
+            "Remove cached artwork and keep partial downloads",
+            { dialog = "Clear cache" },
+        )
+        Setting(
+            Icons.Outlined.Inventory2,
+            "Clear download archive",
+            "Reset duplicate checks for music or video",
+            { dialog = "Clear download archive" },
+        )
+        CompositionLocalProvider(LocalContentColor provides palette.error) {
+            Setting(
+                Icons.Outlined.DeleteSweep,
+                "Clear download history",
+                "Remove finished entries without deleting files",
+                { dialog = "Clear download history" },
+            )
+        }
+        Section("About")
+        Setting(Icons.Outlined.Info, "Aster " + BuildConfig.VERSION_NAME, versions)
+        Setting(
+            Icons.Outlined.Shield,
+            "Privacy & open-source licenses",
+            "No telemetry, analytics or background tracking",
+            { dialog = "Privacy & open-source licenses" },
+        )
+    }
+    if (dialog.isNotEmpty()) {
+        fun close() {
+            dialog = ""
+        }
+        var input by rememberSaveable(dialog) { mutableStateOf(rate.toString()) }
+        val confirmation = dialog in listOf("Clear download history", "Clear cache", "Rate limit")
+        AlertDialog(
+            onDismissRequest = ::close,
+            title = { Text(dialog) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    when (dialog) {
+                        "Theme" ->
+                            listOf("System", "Light", "Dark").forEach { value ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable {
+                                        model.set(theme, value)
+                                        close()
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton((prefs[theme] ?: "System") == value, null)
+                                    Text(value, Modifier.padding(14.dp))
+                                }
+                            }
+                        "Defaults" ->
+                            ModeSelector(mode) {
+                                model.set(defaultVideo, it == Mode.Video)
+                                close()
+                            }
+                        "Download directories" ->
+                            Mode.entries.forEach { m ->
+                                Setting(
+                                    Icons.Outlined.Folder,
+                                    m.name,
+                                    folderLabel(prefs[m.folderKey()].orEmpty(), m),
+                                    {
+                                        (if (m == Mode.Music) pickerMusic else pickerVideo).launch(
+                                            null
+                                        )
+                                    },
+                                )
+                                TextButton({ model.set(m.folderKey(), "") }) { Text("Use default") }
+                            }
+                        "Rate limit" ->
+                            OutlinedTextField(
+                                input,
+                                { if (it.length <= 7 && it.all(Char::isDigit)) input = it },
+                                singleLine = true,
+                                label = { Text("KiB/s · 0 for unlimited") },
+                                keyboardOptions =
+                                    KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                        "Clear cache" ->
+                            Text("Clear cached artwork? Downloads and partial files will be kept.")
+                        "Clear download history" ->
+                            Text(
+                                "Remove completed, cancelled and skipped entries? Files and duplicate records will be kept."
+                            )
+                        "Clear download archive" -> {
+                            Text(
+                                "Keep files and history. Previously downloaded items can be downloaded again."
+                            )
+                            Mode.entries.forEach { m ->
+                                TextButton({
+                                    model.clear(m)
+                                    close()
+                                }) {
+                                    Text("Clear $m archive")
+                                }
+                            }
+                        }
+                        else ->
+                            Text(
+                                "Download only media you have permission to save. History stays on this device. Previews contact the source and artwork providers.\n\nAster source · MIT\nAndroidX, Kotlin, Coil · Apache 2.0\nWix Madefor Display, Instrument Sans, Source Code Pro · OFL 1.1\nyoutubedl-android · GPLv3\nyt-dlp source · Unlicense\nFFmpeg · LGPL/GPL depending on build. See README for distribution terms."
+                            )
+                    }
                 }
-            }
-        var rate by
-            remember(prefs[rateLimit]) { mutableStateOf(prefs[rateLimit]?.toString().orEmpty()) }
-        OutlinedTextField(
-            rate,
-            { if (it.length <= 7 && it.all(Char::isDigit)) rate = it },
-            label = { Text("KiB/s limit · 0 for unlimited") },
-            singleLine = true,
+            },
+            confirmButton = {
+                TextButton({
+                    when (dialog) {
+                        "Rate limit" -> model.set(rateLimit, input.toIntOrNull() ?: 0)
+                        "Clear download history" -> model.clearHistory()
+                        "Clear cache" -> model.clearArtwork()
+                    }
+                    close()
+                }) {
+                    Text(
+                        if (dialog == "Rate limit") "Save"
+                        else if (confirmation) "Clear" else "Done"
+                    )
+                }
+            },
+            dismissButton = { if (confirmation) TextButton(::close) { Text("Cancel") } },
         )
-        TextButton({
-            model.set(rateLimit, rate.toIntOrNull() ?: 0)
-            model.message("Saved for next download")
-        }) {
-            Text("Save rate limit")
-        }
-        HorizontalDivider()
-        Text("Clear duplicate records without deleting files or history.")
-        Mode.entries.forEach { mode ->
-            TextButton({
-                model.clear(mode)
-                model.message("$mode archive cleared")
-            }) {
-                Text("Clear $mode archive")
+    }
+}
+
+fun Mode.folderKey() = if (this == Mode.Music) musicFolder else videoFolder
+
+fun folderLabel(path: String, mode: Mode) =
+    if (path.isEmpty()) mode.folder
+    else
+        Uri.parse(path).lastPathSegment?.substringAfter(':')?.ifEmpty { "Selected storage" }
+            ?: "Selected folder"
+
+@Composable
+fun folderPicker(model: AsterModel, onPick: (String) -> Unit) =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null)
+            runCatching {
+                    model.app.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                    onPick(uri.toString())
+                }
+                .onFailure { model.message("Cannot retain folder access") }
+    }
+
+@Composable
+fun ModeSelector(mode: Mode, choose: (Mode) -> Unit) {
+    Surface(color = palette.surfaceContainerHigh, shape = CircleShape) {
+        Row(Modifier.fillMaxWidth().padding(4.dp)) {
+            Mode.entries.forEach { m ->
+                val icon = if (m == Mode.Music) Icons.Outlined.MusicNote else Icons.Outlined.Movie
+                if (m == mode)
+                    Button({ choose(m) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        ActionLabel(icon, m.name)
+                    }
+                else
+                    TextButton({ choose(m) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        ActionLabel(icon, m.name)
+                    }
             }
         }
-        HorizontalDivider()
-        Text("Aster " + BuildConfig.VERSION_NAME, style = MaterialTheme.typography.titleLarge)
-        val versions by model.versions.collectAsState()
-        Text(versions)
-        Text("Download only media you have permission to save. History stays on this device.")
-        Text(
-            "Aster source · MIT\nAndroidX, Kotlin, Coil · Apache 2.0\nyoutubedl-android · GPLv3\nyt-dlp source · Unlicense\nFFmpeg · LGPL/GPL depending on build. See README for distribution terms."
-        )
-        Spacer(Modifier.height(16.dp))
     }
 }
