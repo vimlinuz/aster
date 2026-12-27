@@ -14,7 +14,10 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
-    buildFeatures { compose = true; buildConfig = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     packaging.jniLibs.useLegacyPackaging = true
 }
 
