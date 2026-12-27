@@ -38,6 +38,19 @@ class CoreTest {
     }
 
     @Test
+    fun adaptiveLimitsAndRecovery() {
+        assertEquals(TransferPolicy(3, 4), transferPolicy(25000, 0, false))
+        assertEquals(TransferPolicy(2, 2), transferPolicy(5000, 0, false))
+        assertEquals(TransferPolicy(1, 1), transferPolicy(25000, 3, false))
+        assertEquals(TransferPolicy(1, 1), transferPolicy(900, 0, false))
+        assertEquals(TransferPolicy(2, 1), transferPolicy(0, 0, true))
+        assertTrue(transientNetworkFailure("Connection reset by peer"))
+        assertTrue(transientNetworkFailure("The read operation timed out"))
+        assertFalse(transientNetworkFailure("HTTP Error 403"))
+        assertFalse(transientNetworkFailure("HTTP Error 429"))
+    }
+
+    @Test
     fun music() {
         assertEquals(
             listOf(

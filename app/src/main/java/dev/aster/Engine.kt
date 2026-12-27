@@ -37,7 +37,13 @@ data class Progress(val stage: Stage, val percent: Int = -1, val detail: String 
 interface Engine {
     fun inspect(url: String): Preview
 
-    fun download(task: Task, directory: File, rate: Int, progress: (Progress) -> Unit): File
+    fun download(
+        task: Task,
+        directory: File,
+        rate: Int,
+        fragments: Int,
+        progress: (Progress) -> Unit,
+    ): File
 
     fun stop(id: Long)
 }
@@ -193,6 +199,7 @@ class YtDlpEngine(private val context: Context) : Engine {
         task: Task,
         directory: File,
         rate: Int,
+        fragments: Int,
         progress: (Progress) -> Unit,
     ): File {
         require(validUrl(task.url))
@@ -218,6 +225,7 @@ class YtDlpEngine(private val context: Context) : Engine {
                 task.extension,
                 task.quality ?: 0,
                 task.embed != false,
+                fragments,
             ) +
                 listOf(
                     "--no-playlist",

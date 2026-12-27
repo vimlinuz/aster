@@ -95,6 +95,13 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun policy(capped: Boolean): TransferPolicy {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val network = cm.getNetworkCapabilities(cm.activeNetwork)
+        val heat = getSystemService(android.os.PowerManager::class.java).currentThermalStatus
+        return transferPolicy(network?.linkDownstreamBandwidthKbps ?: 0, heat, capped)
+    }
+
     private suspend fun drain() {
         while (true) {
             val started = latest
@@ -110,7 +117,8 @@ class DownloadService : Service() {
                         }
                     }
             }
-            if (workers.size - (if (publishing != null) 1 else 0) < 3) {
+            val budget = policy((app.preferences.data.first()[rateLimit] ?: 0) > 0)
+            if (workers.size - (if (publishing != null) 1 else 0) < budget.workers) {
                 val task = queue.nextAvailable(workers.toList())
                 if (task != null) {
                     workers.add(task.id)
@@ -145,13 +153,26 @@ class DownloadService : Service() {
     }
 
     private suspend fun runTask(task: Task) {
-        try {
-            process(task)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val message = downloadFailure(e.message)
-            queue.transition(task.id, Stage.Failed, message)
+        var attempts = 0
+        while (true) {
+            try {
+                process(task)
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val offline = !connected(app.preferences.data.first()[wifiOnly] == true)
+                val stage = queue.get(task.id)?.stage
+                if (
+                    stage !in listOf(Stage.Extracting, Stage.Downloading, Stage.Waiting) ||
+                        (!offline && (!transientNetworkFailure(e.message) || attempts >= 3))
+                ) {
+                    queue.transition(task.id, Stage.Failed, downloadFailure(e.message))
+                    break
+                }
+                if (!waitForRetry(task.id, offline, attempts)) break
+                if (!offline) attempts++
+            }
         }
         val result = queue.get(task.id) ?: return
         if (result.stage in listOf(Stage.Completed, Stage.Cancelled, Stage.Skipped)) {
@@ -163,6 +184,23 @@ class DownloadService : Service() {
         )
             manager.notify(task.id.toInt() + 1, notification(result))
     }
+
+    private suspend fun waitForRetry(id: Long, offline: Boolean, attempt: Int): Boolean {
+        val seconds = if (offline) 1 else 2 shl attempt
+        app.liveTransfers.value = app.liveTransfers.value - id
+        val text =
+            if (offline) "Waiting for network or Wi-Fi"
+            else "Connection lost · retrying in ${seconds}s"
+        if (queue.transition(id, Stage.Waiting, text) == 0) return false
+        repeat(seconds) {
+            delay(1000)
+            if (queue.get(id)?.stage != Stage.Waiting) return false
+        }
+        return true
+    }
+
+    private var discoveryRetries = 0
+    private var retryParent: Long? = null
 
     private suspend fun discover(parent: Task) = supervisorScope {
         val id = parent.id
@@ -222,7 +260,18 @@ class DownloadService : Service() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            queue.mark(id, Stage.Discovering, Stage.Failed, "Could not finish loading playlist")
+            if (retryParent != id) {
+                retryParent = id
+                discoveryRetries = 0
+            }
+            val offline = !connected(app.preferences.data.first()[wifiOnly] == true)
+            if (offline || (transientNetworkFailure(e.message) && discoveryRetries < 3)) {
+                if (!offline) delay(2000L shl discoveryRetries++)
+                queue.mark(id, Stage.Discovering, Stage.Queued)
+            } else {
+                discoveryRetries = 0
+                queue.mark(id, Stage.Discovering, Stage.Failed, "Could not finish loading playlist")
+            }
         } finally {
             discovering = null
         }
@@ -255,12 +304,14 @@ class DownloadService : Service() {
         }
         if (queue.transition(id, Stage.Extracting) == 0) return@supervisorScope
         val progress = AtomicReference(Progress(Stage.Extracting))
+        val budget = policy((settings[rateLimit] ?: 0) > 0)
         val work =
             async(Dispatchers.IO) {
                 app.engine.download(
                     task,
                     app.directory(id),
                     settings[rateLimit] ?: 0,
+                    budget.fragments,
                     progress::set,
                 )
             }

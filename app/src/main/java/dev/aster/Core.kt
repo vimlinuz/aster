@@ -40,6 +40,38 @@ fun validUrl(value: String) =
 fun safeName(title: String) =
     title.replace(Regex("""[\\/:*?"<>|\p{C}]"""), "_").take(60).trim(' ', '.').ifBlank { "Aster" }
 
+data class TransferPolicy(val workers: Int, val fragments: Int)
+
+fun transferPolicy(kbps: Int, thermal: Int, capped: Boolean): TransferPolicy {
+    // Android reports zero when it has no downstream estimate.
+    val policy =
+        when {
+            thermal >= android.os.PowerManager.THERMAL_STATUS_SEVERE || kbps in 1..2000 ->
+                TransferPolicy(1, 1)
+            thermal >= android.os.PowerManager.THERMAL_STATUS_MODERATE || kbps in 2001..8000 ->
+                TransferPolicy(2, 2)
+            else -> TransferPolicy(3, 4)
+        }
+    return if (capped) TransferPolicy(minOf(policy.workers, 2), 1) else policy
+}
+
+fun transientNetworkFailure(message: String?): Boolean {
+    val text = message.orEmpty().lowercase()
+    return listOf(
+            "timed out",
+            "temporary failure in name resolution",
+            "connection reset",
+            "network is unreachable",
+            "connection aborted",
+            "remote end closed",
+            "unable to resolve host",
+            "no route to host",
+            "incomplete read",
+            "name or service not known",
+        )
+        .any { it in text }
+}
+
 object DownloadOptions {
     private val transferOptions =
         listOf(
@@ -73,6 +105,7 @@ object DownloadOptions {
         format: String = mode.extension,
         quality: Int = 0,
         embed: Boolean = true,
+        fragments: Int = 4,
     ) =
         (if (embed) shared else transferOptions) +
             when (mode) {
@@ -105,7 +138,7 @@ object DownloadOptions {
             } +
             if (rate > 0)
                 listOf("--limit-rate", rate.toString() + "K", "--concurrent-fragments", "1")
-            else listOf("--concurrent-fragments", "4")
+            else listOf("--concurrent-fragments", fragments.toString())
 }
 
 // The generic extractor often uses the filename as ID across unrelated sites.
