@@ -98,7 +98,10 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   and displays a count only when the source supplies one.
 - **Download all** queues the playlist immediately. Aster discovers videos in
   the foreground service and can start the first transfer during discovery.
-  **Select videos** opens the full list on demand, with available items selected.
+  **Select videos** shows the first video immediately and adds batches of up
+  to 20 as they arrive. Available items start selected. Once you change the
+  selection or open download options, new arrivals stay unchecked. You can
+  download the current selection before the rest of the list loads.
   The sliders there reveal search, invert selection and duplicate controls.
   Skip downloaded checks the archive for the final mode and destination.
 - **The sliders beside Download** open the configuration sheet. Choose a mode, format, quality,
@@ -109,7 +112,10 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   group from its card. Cancelling keeps completed files. The Completed
   filter and History show individual files.
 - **Transfer details** show progress, speed and ETA when
-  yt-dlp reports them. Pause stops the process and keeps partial data. Resume
+  yt-dlp reports them. Downloads shows the combined speed of active transfers.
+  Aster waits for an eligible connection when offline and retries transient
+  connection failures after 2, 4 and 8 seconds. Pause stops the current
+  download and keeps partial data when possible. Resume
   starts another request against that data. An unavailable item fails
   independently. Retry it without repeating the entire batch.
 - **History** lists completed files. Open the row menu to open, share,
@@ -202,6 +208,11 @@ Source is under `app/src/main/java/dev/aster`.
   keys include a URL digest. The archive replaces separate text files.
 - DownloadService runs up to three yt-dlp workers. Two items can transfer
   while another prepares its streams or processes a completed download.
+  At admission, a downstream estimate of 2 Mbps or less or severe thermal
+  pressure limits the queue to one worker and one fragment. Up to 8 Mbps
+  or moderate thermal pressure allows two workers and two fragments.
+  Otherwise the queue can use three workers and four fragments per transfer.
+  A zero bandwidth estimate means unknown. Running jobs keep their limits.
   File publication runs separately, one file at a time. The service checks for
   validated connectivity and applies Wi-Fi restrictions during transfers.
   Opening the app recovers interrupted rows while preserving paused rows.
@@ -214,16 +225,26 @@ Source is under `app/src/main/java/dev/aster`.
   at 15 seconds, doubling on repeated rejections up to 5 minutes. Longer
   Retry-After values take precedence. During the next minute, new requests
   start at most once a second. In-flight transfers can continue.
+- Downloads reuse private Python interpreters for up to 32 jobs each.
+  Every job gets a fresh yt-dlp session. Each interpreter caches up to four
+  small video format lists for two minutes, excluding live streams. The app
+  caches up to 24 previews for two minutes. Both caches are in memory.
+  Compatible audio streams at automatic quality skip extraction. Matching
+  single-stream videos skip remuxing. Metadata and necessary fixups still run.
 - Engine uses the [Android wrapper](https://github.com/yausername/youtubedl-android)
-  and a list of arguments from Core. Discovery uses a flat, lazy playlist.
+  for initialization, discovery and fallback when the worker cannot start.
+  Discovery uses a flat, lazy playlist.
   The first item is committed immediately, then batches of up to 20.
   Each transaction updates the playlist position alongside the new rows.
   Resume starts at the next position. If the source playlist changes order
   between runs, items may move across that boundary. Each chosen
   entry runs separately with `--no-playlist --playlist-items 1` after the
   shared options to avoid downloading a whole list for every row.
-- Storage publishes from a numeric, app-private working directory only after
-  yt-dlp exits successfully with the expected file. Default destinations use
+- Storage can write a matching single HTTP stream directly into a hidden
+  pending file when embedding is off and Android exposes a writable path to
+  the same file. Other jobs use an app-private working directory. Interrupted
+  direct transfers are copied back to private partial files for resume when
+  possible. Only completed files are published. Default destinations use
   [MediaStore](https://developer.android.com/training/data-storage/shared/media)
   pending rows. Custom folders use new [SAF documents](https://developer.android.com/training/data-storage/shared/documents)
   with a random suffix. Output names are sanitized. Copy failures trigger
