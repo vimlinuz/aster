@@ -180,6 +180,10 @@ Source is under `app/src/main/java/dev/aster`.
 
 - MainActivity, Downloads and Settings are Material 3 Compose surfaces.
   AsterModel exposes StateFlow and writes local DataStore preferences.
+  Downloads uses Room paging for the selected filter. The first load reads
+  48 rows. Further pages contain 24 rows, with a prefetch distance of 10
+  and a target window of 96 loaded rows. Scrolling back reloads evicted
+  pages. Live progress updates only the running row between stage changes.
 - Queue defines Room tasks and a separate archive keyed by extractor and
   media ID, mode and destination. Generic IDs can be ambiguous, so those
   keys include a URL digest. The archive replaces separate text files.
