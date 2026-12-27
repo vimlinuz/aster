@@ -58,8 +58,6 @@ private const val PENDING =
 
 @Dao
 abstract class Queue {
-    @Query("SELECT * FROM Task ORDER BY id") abstract fun observe(): Flow<List<Task>>
-
     @Query("SELECT * FROM Task WHERE stage IN " + RUNNING + " ORDER BY id LIMIT 1")
     abstract fun observeActive(): Flow<Task?>
 

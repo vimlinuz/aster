@@ -1,8 +1,9 @@
 package dev.aster
 
+import androidx.paging.*
 import androidx.room.Room
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,7 +101,7 @@ class QueueTest {
     }
 
     @Test
-    fun downloadTabsPreservePriorityAndBatchPosition() {
+    fun downloadTabsPreservePriorityAndBatchPosition() = runBlocking {
         val rows =
             listOf(
                 row.copy(stage = Stage.Completed),
@@ -109,13 +110,21 @@ class QueueTest {
                 row.copy(id = 4),
                 row.copy(id = 5, stage = Stage.Downloading),
             )
-        val tabs = downloadList(rows)
-        assertEquals(listOf(5L, 4L, 1L, 2L, 3L), tabs.all.map { it.id })
-        assertEquals(listOf(5L, 4L, 2L), tabs.active.map { it.id })
-        assertEquals(1L, tabs.completed.single().id)
-        assertEquals(3L, tabs.failed.single().id)
-        assertEquals("Item 4 of 4", tabs.batchLabel)
-        assertTrue(tabs.running && tabs.queued && tabs.paused)
+        val db = open()
+        val queue = db.queue()
+        queue.insert(rows)
+        suspend fun ids(filter: DownloadFilter): List<Long> {
+            val result = queue.pages(filter).load(PagingSource.LoadParams.Refresh(null, 48, true))
+            return (result as PagingSource.LoadResult.Page).data.map { it.id }
+        }
+        assertEquals(listOf(5L, 4L, 1L, 2L, 3L), ids(DownloadFilter.All))
+        assertEquals(listOf(5L, 4L, 2L), ids(DownloadFilter.Active))
+        assertEquals(listOf(1L), ids(DownloadFilter.Completed))
+        assertEquals(listOf(3L), ids(DownloadFilter.Failed))
+        val status = queue.observeStatus().first()
+        assertEquals("Item 4 of 4", status.batchLabel)
+        assertTrue(status.running && status.queued && status.paused)
+        db.close()
     }
 
     @Test

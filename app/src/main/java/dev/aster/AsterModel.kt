@@ -7,6 +7,8 @@ import android.widget.Toast
 import androidx.datastore.preferences.core.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -15,12 +17,10 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     val app = application as Aster
     private val queue = app.queue
     val activeTask = queue.observeActive().distinctUntilChanged()
-    val downloads =
-        queue
-            .observe()
-            .map(::downloadList)
-            .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), DownloadList())
+    val queueStatus = queue.observeStatus().distinctUntilChanged()
+
+    fun downloads(filter: DownloadFilter) = Pager(downloadWindow) { queue.pages(filter) }.flow
+
     val prefs =
         app.preferences.data.stateIn(viewModelScope, SharingStarted.Eagerly, emptyPreferences())
     val url = MutableStateFlow("")
@@ -199,59 +199,13 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     fun message(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
 }
 
-// Build the tabs together on the worker dispatcher, preserving queue order within each group.
-data class DownloadList(
-    val all: List<Task> = emptyList(),
-    val active: List<Task> = emptyList(),
-    val completed: List<Task> = emptyList(),
-    val failed: List<Task> = emptyList(),
-    val running: Boolean = false,
-    val queued: Boolean = false,
-    val paused: Boolean = false,
-    val batchLabel: String? = null,
-)
-
-fun downloadList(rows: List<Task>): DownloadList {
-    val running = mutableListOf<Task>()
-    val queued = mutableListOf<Task>()
-    val history = mutableListOf<Task>()
-    val paused = mutableListOf<Task>()
-    val completed = mutableListOf<Task>()
-    val failed = mutableListOf<Task>()
-    for (row in rows) {
-        when {
-            row.stage.active -> running.add(row)
-            row.stage == Stage.Queued -> queued.add(row)
-            else -> {
-                history.add(row)
-                when (row.stage) {
-                    Stage.Paused -> paused.add(row)
-                    Stage.Completed -> completed.add(row)
-                    Stage.Failed -> failed.add(row)
-                    else -> Unit
-                }
-            }
-        }
-    }
-    val label =
-        running.firstOrNull()?.let { task ->
-            var count = 0
-            var position = 0
-            for (row in rows) if (row.batch == task.batch) {
-                count++
-                if (row.id == task.id) position = count
-            }
-            if (count > 1) "Item $position of $count" else null
-        }
-    val pending = running + queued
-    return DownloadList(
-        pending + history,
-        pending + paused,
-        completed,
-        failed,
-        running.isNotEmpty(),
-        queued.isNotEmpty(),
-        paused.isNotEmpty(),
-        label,
+// Allow pages to drop behind the viewport. Placeholders retain the scroll range.
+val downloadWindow =
+    PagingConfig(
+        pageSize = 24,
+        initialLoadSize = 48,
+        prefetchDistance = 10,
+        maxSize = 96,
+        jumpThreshold = 96,
+        enablePlaceholders = true,
     )
-}

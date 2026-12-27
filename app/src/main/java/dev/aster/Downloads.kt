@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
+import androidx.paging.compose.*
 
 @Composable
 fun Transfer(
@@ -104,9 +106,9 @@ fun Transfer(
 
 @Composable
 fun Downloads(model: AsterModel) {
-    val list by model.downloads.collectAsStateWithLifecycle()
+    val list by model.queueStatus.collectAsStateWithLifecycle(QueueStatus())
     var deleting by remember { mutableStateOf<Task?>(null) }
-    var filter by rememberSaveable { mutableStateOf("All") }
+    var filter by rememberSaveable { mutableStateOf(DownloadFilter.All) }
     val context = LocalContext.current
     val active = list.running || list.queued
     Header("Downloads") {
@@ -115,34 +117,39 @@ fun Downloads(model: AsterModel) {
         else if (list.paused)
             IconButton(model::resumeAll) { Icon(Icons.Outlined.PlayCircleOutline, "Resume all") }
     }
-    val shown =
-        when (filter) {
-            "Active" -> list.active
-            "Completed" -> list.completed
-            "Failed" -> list.failed
-            else -> list.all
-        }
     key(filter) {
+        val shown = remember(model, filter) { model.downloads(filter) }.collectAsLazyPagingItems()
+        val states = shown.loadState
         LazyColumn(
             contentPadding = PaddingValues(bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
+            item(key = "filters", contentType = "filters") {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    listOf("All", "Active", "Completed", "Failed").forEach { label ->
-                        Pill(if (label == filter) "✓  $label" else label, label == filter) {
+                    DownloadFilter.entries.forEach { label ->
+                        Pill(if (label == filter) "✓  $label" else label.name, label == filter) {
                             filter = label
                         }
                     }
                 }
             }
             if (list.queued && !list.running)
-                item { TextButton(model::start) { Text("Resume queue") } }
-            if (shown.isEmpty())
-                item {
+                item(key = "resume", contentType = "resume") {
+                    TextButton(model::start) { Text("Resume queue") }
+                }
+            if (states.refresh is LoadState.Error || states.prepend is LoadState.Error)
+                item(key = "retry", contentType = "retry") {
+                    TextButton(shown::retry) { Text("Retry loading downloads") }
+                }
+            else if (shown.itemCount == 0 && states.refresh is LoadState.Loading)
+                item(key = "loading", contentType = "loading") {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            else if (shown.itemCount == 0)
+                item(key = "empty", contentType = "empty") {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 72.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -154,14 +161,33 @@ fun Downloads(model: AsterModel) {
                             tint = palette.primary,
                         )
                         Text(
-                            if (filter == "All") "Downloads will appear here"
-                            else "No ${filter.lowercase()} downloads",
+                            if (filter == DownloadFilter.All) "Downloads will appear here"
+                            else "No ${filter.name.lowercase()} downloads",
                             Modifier.padding(top = 12.dp),
                             color = palette.onSurfaceVariant,
                         )
                     }
                 }
-            items(shown, key = { it.id }) { task ->
+            items(
+                count = shown.itemCount,
+                key = shown.itemKey { it.id },
+                contentType = shown.itemContentType { if (it.uri == null) "transfer" else "file" },
+            ) { index ->
+                val task = shown[index]
+                if (task == null) {
+                    if (states.append is LoadState.Error || states.prepend is LoadState.Error) {
+                        TextButton(shown::retry, Modifier.height(84.dp)) {
+                            Text("Retry loading downloads")
+                        }
+                    } else {
+                        Spacer(
+                            Modifier.fillMaxWidth()
+                                .height(if (filter == DownloadFilter.Completed) 134.dp else 84.dp)
+                                .background(palette.surfaceContainer, round)
+                        )
+                    }
+                    return@items
+                }
                 val stage = task.stage
                 var menu by remember { mutableStateOf(false) }
                 fun launch(intent: Intent) {
