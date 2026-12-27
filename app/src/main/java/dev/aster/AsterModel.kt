@@ -101,15 +101,30 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun enqueue(entries: List<Entry>, mode: Mode) {
-        val dest = prefs.value[if (mode == Mode.Music) musicFolder else videoFolder].orEmpty()
+    fun enqueue(entries: List<Entry>, options: DownloadConfig, skip: Boolean, playlist: String?) {
+        val mode = options.mode
+        val dest = options.folder
+        val group =
+            playlist
+                ?.takeIf { prefs.value[playlistFolders] == true && dest.isEmpty() }
+                ?.let { safeName(it).trim('.').ifBlank { "Playlist" } }
         val batch = UUID.randomUUID().toString()
         viewModelScope.launch {
             queue.insert(
-                entries.map {
+                entries.mapIndexed { index, it ->
                     Task(
                         url = it.url,
-                        title = it.title,
+                        title =
+                            if (playlist == null) options.filename.ifBlank { it.title }
+                            else if (group != null) "%03d %s".format(index + 1, it.title)
+                            else it.title,
+                        originalAudio = options.format == "original",
+                        artwork = it.thumbnail,
+                        format = options.format,
+                        quality = options.quality,
+                        embed = options.embed,
+                        subfolder = group,
+                        repeat = !skip,
                         key = it.key,
                         mode = mode,
                         destination = dest,
@@ -118,7 +133,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                 }
             )
             page.value = 1
-            start()
+            if (!options.queued) start()
         }
     }
 
@@ -133,6 +148,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                                 id = 0,
                                 stage = stage,
                                 repeat = true,
+                                format = if (row.originalAudio == true) "original" else row.format,
                                 uri = null,
                                 percent = -1,
                                 detail = "",
