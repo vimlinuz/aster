@@ -225,11 +225,7 @@ private fun ColumnScope.Home(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Header("Aster", brand = true) {
-                    IconButton({ model.page.value = 2 }) {
-                        Icon(Icons.Outlined.Settings, "Settings")
-                    }
-                }
+                Header("Aster", brand = true)
             }
             item {
                 TextField(
