@@ -27,6 +27,15 @@ python3 tests/media.py app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+For everyday testing on a phone, use the non-debuggable optimized build.
+It enables R8 code and resource shrinking and uses the same local debug key
+so you can update an existing development install without clearing its data.
+
+```sh
+./gradlew assembleOptimized
+adb install -r app/build/outputs/apk/optimized/app-optimized.apk
+```
+
 Enable USB debugging and authorize your own device for the last step. Use
 `adb -s SERIAL` with multiple devices. Alternatively, transfer the APK to
 Android and allow installation from your chosen file manager. With direnv
