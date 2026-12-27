@@ -15,11 +15,12 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun Transfer(
     task: Task,
-    rows: List<Task>,
+    batchLabel: String? = null,
     small: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
@@ -81,11 +82,9 @@ fun Transfer(
         if (task.percent < 0) LinearProgressIndicator(bar)
         else LinearProgressIndicator({ task.percent / 100f }, bar)
         if (!small) {
-            val batch = rows.filter { it.batch == task.batch }
             Text(
                 listOfNotNull(
-                        if (batch.size > 1) "Item ${batch.indexOf(task)+1} of ${batch.size}"
-                        else null,
+                        batchLabel,
                         if (task.percent >= 0) "${task.percent}%" else null,
                         task.detail.takeIf { it.isNotBlank() },
                     )
@@ -98,28 +97,25 @@ fun Transfer(
 }
 
 @Composable
-fun Downloads(model: AsterModel, rows: List<Task>) {
+fun Downloads(model: AsterModel) {
+    val list by model.downloads.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<Task?>(null) }
     var filter by rememberSaveable { mutableStateOf("All") }
     val context = LocalContext.current
-    val active = rows.any { it.stage.active || it.stage == Stage.Queued }
+    val active = list.running || list.queued
     Header("Downloads") {
         if (active)
             IconButton(model::pauseAll) { Icon(Icons.Outlined.PauseCircleOutline, "Pause all") }
-        else if (rows.any { it.stage == Stage.Paused })
+        else if (list.paused)
             IconButton(model::resumeAll) { Icon(Icons.Outlined.PlayCircleOutline, "Resume all") }
     }
     val shown =
-        rows
-            .filter {
-                when (filter) {
-                    "Active" -> it.stage.active || it.stage in listOf(Stage.Queued, Stage.Paused)
-                    "Completed" -> it.stage == Stage.Completed
-                    "Failed" -> it.stage == Stage.Failed
-                    else -> true
-                }
-            }
-            .sortedBy { if (it.stage.active) 0 else if (it.stage == Stage.Queued) 1 else 2 }
+        when (filter) {
+            "Active" -> list.active
+            "Completed" -> list.completed
+            "Failed" -> list.failed
+            else -> list.all
+        }
     key(filter) {
         LazyColumn(
             contentPadding = PaddingValues(bottom = 108.dp),
@@ -137,7 +133,7 @@ fun Downloads(model: AsterModel, rows: List<Task>) {
                     }
                 }
             }
-            if (rows.any { it.stage == Stage.Queued } && rows.none { it.stage.active })
+            if (list.queued && !list.running)
                 item { TextButton(model::start) { Text("Resume queue") } }
             if (shown.isEmpty())
                 item {
@@ -185,7 +181,7 @@ fun Downloads(model: AsterModel, rows: List<Task>) {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Transfer(task, rows) {
+                        Transfer(task, if (stage.active) list.batchLabel else null) {
                             if (stage != Stage.Publishing) {
                                 if (stage.active)
                                     IconButton({ model.change(task, Stage.Paused) }) {

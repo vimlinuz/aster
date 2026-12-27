@@ -1,6 +1,7 @@
 package dev.aster
 
 import androidx.room.Room
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -95,6 +96,36 @@ class QueueTest {
         queue.clearHistory()
         assertEquals(configured, queue.next())
         assertTrue(queue.archived(row.key, row.mode, ""))
+        db.close()
+    }
+
+    @Test
+    fun downloadTabsPreservePriorityAndBatchPosition() {
+        val rows =
+            listOf(
+                row.copy(stage = Stage.Completed),
+                row.copy(id = 2, stage = Stage.Paused),
+                row.copy(id = 3, stage = Stage.Failed, batch = "other"),
+                row.copy(id = 4),
+                row.copy(id = 5, stage = Stage.Downloading),
+            )
+        val tabs = downloadList(rows)
+        assertEquals(listOf(5L, 4L, 1L, 2L, 3L), tabs.all.map { it.id })
+        assertEquals(listOf(5L, 4L, 2L), tabs.active.map { it.id })
+        assertEquals(1L, tabs.completed.single().id)
+        assertEquals(3L, tabs.failed.single().id)
+        assertEquals("Item 4 of 4", tabs.batchLabel)
+        assertTrue(tabs.running && tabs.queued && tabs.paused)
+    }
+
+    @Test
+    fun homeObservesOnlyRunningTransfers() = runBlocking {
+        val db = open()
+        val queue = db.queue()
+        queue.insert(listOf(row, row.copy(id = 2, stage = Stage.Downloading)))
+        assertEquals(2L, queue.observeActive().first()?.id)
+        queue.pauseAll()
+        assertNull(queue.observeActive().first())
         db.close()
     }
 }

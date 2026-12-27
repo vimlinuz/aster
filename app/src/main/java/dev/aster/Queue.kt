@@ -32,6 +32,11 @@ fun Task.archive() = Archive(key, mode, destination)
 
 @Dao
 abstract class Queue {
+    @Query(
+        "SELECT * FROM Task WHERE stage IN ('Extracting','Waiting','Downloading','Processing','Publishing') ORDER BY id LIMIT 1"
+    )
+    abstract fun observeActive(): Flow<Task?>
+
     @Query("SELECT * FROM Task ORDER BY id") abstract fun observe(): Flow<List<Task>>
 
     @Query(

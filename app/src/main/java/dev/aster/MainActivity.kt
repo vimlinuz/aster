@@ -62,9 +62,6 @@ class MainActivity : ComponentActivity() {
 internal fun Screens(model: AsterModel) {
     val prefs by model.prefs.collectAsStateWithLifecycle()
     val page by model.page.collectAsStateWithLifecycle()
-    val rows by model.tasks.collectAsStateWithLifecycle()
-    val link by model.url.collectAsStateWithLifecycle()
-    var playlist by rememberSaveable(page, link) { mutableStateOf(false) }
     val dark =
         when (prefs[theme]) {
             "Light" -> false
@@ -73,50 +70,48 @@ internal fun Screens(model: AsterModel) {
         }
     val context = LocalContext.current
     val view = LocalView.current
-    SideEffect {
+    LaunchedEffect(context, view, dark) {
         (context as? ComponentActivity)?.let {
             val controller = WindowCompat.getInsetsController(it.window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
         }
     }
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val dynamic = prefs[dynamicColors] == true
+    val amoled = dark && prefs[black] == true
     val colors =
-        if (Build.VERSION.SDK_INT >= 31 && prefs[dynamicColors] == true) {
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        } else lavender(dark)
+        remember(dark, context, config, dynamic, amoled) {
+            val base =
+                if (Build.VERSION.SDK_INT >= 31 && dynamic) {
+                    if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                } else lavender(dark)
+            if (amoled) base.copy(background = Color.Black, surface = Color.Black) else base
+        }
     BackHandler(page != 0) { model.page.value = 0 }
     MaterialTheme(
-        colorScheme =
-            if (dark && prefs[black] == true)
-                colors.copy(background = Color.Black, surface = Color.Black)
-            else colors,
+        colorScheme = colors,
         typography = asterType,
     ) {
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                var playlist by rememberSaveable(page) { mutableStateOf(false) }
                 Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(horizontal = 16.dp)) {
-                    androidx.compose.animation.Crossfade(
-                        page,
-                        animationSpec =
-                            androidx.compose.animation.core.tween(
-                                if (prefs[reduceMotion] == true) 0 else 180
-                            ),
-                        label = "Page",
-                    ) { screen ->
-                        Column(Modifier.fillMaxSize()) {
-                            when (screen) {
-                                0 ->
-                                    Home(model, rows, prefs[defaultVideo] == true, playlist) {
-                                        playlist = it
-                                    }
-                                1 -> Downloads(model, rows)
-                                2 -> Settings(model, prefs)
-                            }
+                    key(page) {
+                        when (page) {
+                            0 ->
+                                Home(model, prefs[defaultVideo] == true, playlist) { playlist = it }
+                            1 -> Downloads(model)
+                            2 -> Settings(model, prefs)
                         }
                     }
                 }
                 if (!playlist && !WindowInsets.isImeVisible)
-                    Dock(page, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
+                    Dock(
+                        page,
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+                        prefs[reduceMotion] == true,
+                    ) {
                         model.page.value = it
                     }
             }
@@ -125,7 +120,7 @@ internal fun Screens(model: AsterModel) {
 }
 
 @Composable
-private fun Dock(page: Int, modifier: Modifier, choose: (Int) -> Unit) {
+private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (Int) -> Unit) {
     Surface(
         modifier.padding(horizontal = 20.dp).widthIn(max = 430.dp).fillMaxWidth(),
         shape = CircleShape,
@@ -141,11 +136,18 @@ private fun Dock(page: Int, modifier: Modifier, choose: (Int) -> Unit) {
                 )
                 .forEachIndexed { i, (label, icon) ->
                     val active = page == i
+                    val tint by
+                        androidx.compose.animation.animateColorAsState(
+                            if (active) palette.secondaryContainer else Color.Transparent,
+                            animationSpec =
+                                androidx.compose.animation.core.tween(if (reduceMotion) 0 else 120),
+                            label = "Tab",
+                        )
                     Surface(
                         selected = active,
                         onClick = { choose(i) },
                         shape = CircleShape,
-                        color = if (active) palette.secondaryContainer else Color.Transparent,
+                        color = tint,
                         contentColor =
                             if (active) palette.onSecondaryContainer else palette.onSurfaceVariant,
                         modifier =
@@ -180,7 +182,6 @@ private fun Dock(page: Int, modifier: Modifier, choose: (Int) -> Unit) {
 @Composable
 private fun ColumnScope.Home(
     model: AsterModel,
-    rows: List<Task>,
     video: Boolean,
     playlist: Boolean,
     showPlaylist: (Boolean) -> Unit,
@@ -202,6 +203,7 @@ private fun ColumnScope.Home(
         }
     var skip by rememberSaveable(preview) { mutableStateOf(true) }
     val media = preview
+    LaunchedEffect(media) { if (media == null) showPlaylist(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -217,6 +219,7 @@ private fun ColumnScope.Home(
             { configure = true },
         )
     } else {
+        val current = model.activeTask.collectAsStateWithLifecycle(initialValue = null)
         LazyColumn(
             contentPadding = PaddingValues(bottom = 105.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -364,23 +367,21 @@ private fun ColumnScope.Home(
                         }
                     }
                 }
-            rows
-                .find { it.stage.active }
-                ?.let { task ->
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Active download", Modifier.weight(1f))
-                            TextButton({ model.page.value = 1 }) { Text("View all") }
-                        }
-                        Surface(
-                            onClick = { model.page.value = 1 },
-                            shape = round,
-                            color = palette.surfaceContainer,
-                        ) {
-                            Column(Modifier.padding(16.dp)) { Transfer(task, rows, true) }
-                        }
+            current.value?.let { task ->
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Active download", Modifier.weight(1f))
+                        TextButton({ model.page.value = 1 }) { Text("View all") }
+                    }
+                    Surface(
+                        onClick = { model.page.value = 1 },
+                        shape = round,
+                        color = palette.surfaceContainer,
+                    ) {
+                        Column(Modifier.padding(16.dp)) { Transfer(task, small = true) }
                     }
                 }
+            }
         }
     }
     if (configure && media != null)
