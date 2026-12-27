@@ -7,7 +7,10 @@ import android.net.NetworkCapabilities
 import android.os.IBinder
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class DownloadService : Service() {
     private val app
@@ -23,7 +26,12 @@ class DownloadService : Service() {
     private var runner: Job? = null
     private var discovery: Job? = null
     private var discovering: Long? = null
-    private var current: Long? = null
+    // Owned by the main dispatcher. Two transfers and one prepared or processing item.
+    private val workers = linkedSetOf<Long>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val publisher = Mutex()
+    private var publishing: Long? = null
+
     private var latest = 0
     private var pendingCommands = 0
 
@@ -81,6 +89,7 @@ class DownloadService : Service() {
                         }
             }
             pendingCommands--
+            wake.trySend(Unit)
             if (runner?.isActive != true) runner = scope.launch { drain() }
         }
         return START_NOT_STICKY
@@ -91,44 +100,68 @@ class DownloadService : Service() {
             val started = latest
             if (discovery?.isActive != true) {
                 val parent = queue.nextPlaylist()
-                if (parent != null) discovery = scope.launch { discover(parent) }
+                if (parent != null)
+                    discovery = scope.launch {
+                        try {
+                            discover(parent)
+                        } finally {
+                            discovery = null
+                            wake.trySend(Unit)
+                        }
+                    }
             }
-            val task = queue.next()
-            if (task == null) {
-                if (discovery?.isActive == true || queue.nextPlaylist() != null) {
-                    delay(200)
+            if (workers.size - (if (publishing != null) 1 else 0) < 3) {
+                val task = queue.nextAvailable(workers.toList())
+                if (task != null) {
+                    workers.add(task.id)
+                    scope.launch {
+                        try {
+                            runTask(task)
+                        } finally {
+                            val wasFirst = workers.firstOrNull() == task.id
+                            workers.remove(task.id)
+                            app.liveTransfers.value = app.liveTransfers.value - task.id
+                            if (wasFirst) {
+                                val next =
+                                    workers.firstOrNull()?.let { app.liveTransfers.value[it] }
+                                if (next != null || discovery?.isActive == true)
+                                    manager.notify(1, notification(next))
+                            }
+                            wake.trySend(Unit)
+                        }
+                    }
                     continue
                 }
-                // A final batch may have committed while next() was suspended.
-                if (queue.next() != null) continue
-                // The last command will restart the runner after its Room write.
-                if (pendingCommands > 0) return
-                if (started != latest) continue
-                stopSelfResult(started)
-                return
             }
-            current = task.id
-            try {
-                process(task)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val message = downloadFailure(e.message)
-                queue.transition(task.id, Stage.Failed, message)
-            } finally {
-                app.liveTransfer.value = null
+            if (workers.isNotEmpty() || discovery?.isActive == true) {
+                wake.receive()
+                continue
             }
-            current = null
-            val result = queue.get(task.id) ?: continue
-            if (result.stage in listOf(Stage.Completed, Stage.Cancelled, Stage.Skipped)) {
-                withContext(Dispatchers.IO) { app.directory(task.id).deleteRecursively() }
-            }
-            if (
-                result.stage in listOf(Stage.Failed, Stage.Completed) &&
-                    app.preferences.data.first()[alerts] != false
-            )
-                manager.notify(task.id.toInt() + 1, notification(result))
+            // A worker can finish or discovery can append while a Room read is suspended.
+            if (wake.tryReceive().isSuccess || started != latest) continue
+            if (pendingCommands == 0) stopSelfResult(started)
+            return
         }
+    }
+
+    private suspend fun runTask(task: Task) {
+        try {
+            process(task)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val message = downloadFailure(e.message)
+            queue.transition(task.id, Stage.Failed, message)
+        }
+        val result = queue.get(task.id) ?: return
+        if (result.stage in listOf(Stage.Completed, Stage.Cancelled, Stage.Skipped)) {
+            withContext(Dispatchers.IO) { app.directory(task.id).deleteRecursively() }
+        }
+        if (
+            result.stage in listOf(Stage.Failed, Stage.Completed) &&
+                app.preferences.data.first()[alerts] != false
+        )
+            manager.notify(task.id.toInt() + 1, notification(result))
     }
 
     private suspend fun discover(parent: Task) = supervisorScope {
@@ -149,7 +182,7 @@ class DownloadService : Service() {
                 delay(2000)
             }
             if (queue.mark(id, Stage.Discovering, Stage.Discovering) == 0) return@supervisorScope
-            if (current == null)
+            if (workers.isEmpty())
                 manager.notify(
                     1,
                     notification(null).also {
@@ -163,7 +196,10 @@ class DownloadService : Service() {
                     app.engine.discover(parent) { entries ->
                         // Apply backpressure on the stdout reader, not the service main thread.
                         val accepted = runBlocking { queue.append(parent, offset, entries) }
-                        if (accepted) offset += entries.size
+                        if (accepted) {
+                            offset += entries.size
+                            wake.trySend(Unit)
+                        }
                         accepted
                     }
                 }
@@ -213,7 +249,7 @@ class DownloadService : Service() {
         while (!connected(settings[wifiOnly] == true)) {
             if (queue.transition(id, Stage.Waiting, "Waiting for network or Wi-Fi") == 0)
                 return@supervisorScope
-            manager.notify(1, notification(queue.get(id)))
+            if (workers.firstOrNull() == id) manager.notify(1, notification(queue.get(id)))
             delay(2000)
             settings = app.preferences.data.first()
         }
@@ -244,38 +280,45 @@ class DownloadService : Service() {
                 withContext(Dispatchers.IO) { app.engine.stop(id) }
             } else if (previous != p) {
                 val live = task.copy(stage = p.stage, percent = p.percent, detail = p.detail)
-                app.liveTransfer.value = live
-                manager.notify(1, notification(live))
+                app.liveTransfers.value = app.liveTransfers.value + (id to live)
+                if (workers.firstOrNull() == id) manager.notify(1, notification(live))
                 previous = p
             }
-            delay(600)
+            withTimeoutOrNull(500) { work.join() }
         }
         if (interrupted) {
             queue.transition(id, Stage.Queued)
             return@supervisorScope
         }
         val file = work.await()
-        if (queue.transition(id, Stage.Publishing) == 0) return@supervisorScope
-        manager.notify(1, notification(task.copy(stage = Stage.Publishing)))
-        try {
-            val output =
-                if (task.extension == "original") task.copy(format = file.extension) else task
-            val uri = withContext(Dispatchers.IO) { app.storage.publish(output, file) }
-            queue.complete(output, uri)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            queue.update(
-                task.copy(
-                    stage = Stage.Failed,
-                    detail = "Cannot save. Check folder access and free space.",
+        publisher.withLock {
+            if (queue.transition(id, Stage.Publishing) == 0) return@supervisorScope
+            publishing = id
+            wake.trySend(Unit)
+            if (workers.firstOrNull() == id)
+                manager.notify(1, notification(task.copy(stage = Stage.Publishing)))
+            try {
+                val output =
+                    if (task.extension == "original") task.copy(format = file.extension) else task
+                val uri = withContext(Dispatchers.IO) { app.storage.publish(output, file) }
+                queue.complete(output, uri)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                queue.update(
+                    task.copy(
+                        stage = Stage.Failed,
+                        detail = "Cannot save. Check folder access and free space.",
+                    )
                 )
-            )
+            } finally {
+                publishing = null
+            }
         }
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        current?.let {
-            app.scope.launch { app.queue.transition(it, Stage.Paused, "Android time limit") }
+        workers.forEach { id ->
+            app.scope.launch { app.queue.transition(id, Stage.Paused, "Android time limit") }
         }
         stopSelf()
     }
@@ -287,7 +330,7 @@ class DownloadService : Service() {
                 app.engine.stop(id)
             }
         }
-        current?.let { app.scope.launch { app.engine.stop(it) } }
+        workers.forEach { id -> app.scope.launch { app.engine.stop(id) } }
         scope.cancel()
         super.onDestroy()
     }

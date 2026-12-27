@@ -25,8 +25,8 @@ class Aster : Application() {
             .build()
             .queue()
     }
-    // Only the running transfer needs transient speed and percentage updates.
-    val liveTransfer = kotlinx.coroutines.flow.MutableStateFlow<Task?>(null)
+    // Keep transient progress out of Room so it does not invalidate paging.
+    val liveTransfers = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Task>>(emptyMap())
     val engine by lazy { YtDlpEngine(this) }
     val storage by lazy { Storage(contentResolver) }
 

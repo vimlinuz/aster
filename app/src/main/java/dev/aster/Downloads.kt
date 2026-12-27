@@ -32,8 +32,8 @@ fun Transfer(
     val stage = saved.stage
     val task =
         if (stage.active) {
-            val live by model.app.liveTransfer.collectAsStateWithLifecycle()
-            live?.takeIf { it.id == saved.id && it.stage == stage } ?: saved
+            val live by model.app.liveTransfers.collectAsStateWithLifecycle()
+            live[saved.id]?.takeIf { it.stage == stage } ?: saved
         } else saved
     Row(
         Modifier.fillMaxWidth(),
@@ -247,7 +247,11 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Transfer(model, task, if (stage.active) list.batchLabel else null) {
+                        Transfer(
+                            model,
+                            task,
+                            if (task.id == list.currentId) list.batchLabel else null,
+                        ) {
                             TransferActions(model, task) { deleting = task }
                         }
                     }
