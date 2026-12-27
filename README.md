@@ -92,15 +92,22 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
 - **Home** accepts pasted or shared links and loads a preview automatically.
   Single YouTube videos use oEmbed for the title, creator and thumbnail.
   Duration is omitted on this path. Downloads still use yt-dlp for format selection.
-  Playlists, other sites and failed oEmbed requests use yt-dlp for previews.
-  Choose Music or Video and tap Download to use saved defaults. Playlists
-  start with all available items selected. Select items opens the list.
+  YouTube playlist links also try oEmbed. Other links and failed oEmbed
+  requests use yt-dlp. Home requests playlist metadata with no video list
+  and displays a count only when the source supplies one.
+- **Download all** queues the playlist immediately. Aster discovers videos in
+  the foreground service and can start the first transfer during discovery.
+  **Select videos** opens the full list on demand, with available items selected.
   The sliders there reveal search, invert selection and duplicate controls.
   Skip downloaded checks the archive for the final mode and destination.
 - **The sliders beside Download** open the configuration sheet. Choose a mode, format, quality,
   folder and metadata options. Add to queue appends to a running queue or
   leaves an idle queue ready for Resume queue. Reopening Aster resumes pending work.
-- **Downloads** shows the current transfer, progress, speed and ETA when
+- **Downloads** groups new playlists into cards. Open a card to browse its
+  videos and manage individual transfers. Pause, resume, retry or cancel a
+  group from its card. Cancelling keeps completed files. The Completed
+  filter and History show individual files.
+- **Transfer details** show progress, speed and ETA when
   yt-dlp reports them. Pause stops the process and keeps partial data. Resume
   starts another request against that data. An unavailable item fails
   independently. Retry it without repeating the entire batch.
@@ -199,7 +206,11 @@ Source is under `app/src/main/java/dev/aster`.
   Opening the app recovers interrupted rows while preserving paused rows.
   Notification actions can cancel or retry an item.
 - Engine uses the [Android wrapper](https://github.com/yausername/youtubedl-android)
-  and a list of arguments from Core. Playlist discovery is flat. Each chosen
+  and a list of arguments from Core. Discovery uses a flat, lazy playlist.
+  The first item is committed immediately, then batches of up to 20.
+  Each transaction updates the playlist position alongside the new rows.
+  Resume starts at the next position. If the source playlist changes order
+  between runs, items may move across that boundary. Each chosen
   entry runs separately with `--no-playlist --playlist-items 1` after the
   shared options to avoid downloading a whole list for every row.
 - Storage publishes from a numeric, app-private working directory only after
