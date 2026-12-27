@@ -175,3 +175,39 @@ fun downloadFailure(message: String?): String {
         else -> "Download failed. Check availability, connection and free space."
     }
 }
+
+val Task.stageLabel: String
+    get() =
+        when (stage) {
+            Stage.Publishing -> "Saving"
+            Stage.Extracting -> "Extracting media info"
+            Stage.Processing -> detail.ifBlank { "Processing" }
+            else -> stage.name
+        }
+
+val Task.statusText: String
+    get() =
+        if (stage == Stage.Processing || detail.isBlank()) stageLabel else "$stageLabel · $detail"
+
+private val speedPattern = Regex("""^([0-9.]+)([KMGT]?i?B)/s""")
+
+fun combinedSpeed(tasks: Collection<Task>): String? {
+    var total = 0.0
+    for (task in tasks) {
+        if (task.stage != Stage.Downloading) continue
+        val match = speedPattern.find(task.detail) ?: continue
+        val value = match.groupValues[1].toDoubleOrNull() ?: continue
+        val unit = match.groupValues[2]
+        val exponent = "BKMGT".indexOf(unit.first())
+        if (exponent >= 0)
+            total += value * Math.pow(if ("i" in unit) 1024.0 else 1000.0, exponent.toDouble())
+    }
+    if (total <= 0) return null
+    var index = 0
+    while (total >= 1024 && index < 4) {
+        total /= 1024
+        index++
+    }
+    val unit = listOf("B", "KiB", "MiB", "GiB", "TiB")[index]
+    return java.lang.String.format(java.util.Locale.ROOT, "%.1f %s/s", total, unit)
+}

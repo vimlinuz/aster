@@ -275,8 +275,11 @@ fun parseProgress(line: String): Progress? {
         line.contains("Sleeping") -> Progress(Stage.Waiting)
         line.startsWith("[download]") -> Progress(Stage.Downloading)
         line.startsWith("[Merger]") -> Progress(Stage.Processing, detail = "Merging")
-        Regex("""^\[(ExtractAudio|Metadata|EmbedThumbnail|VideoRemuxer)]""")
-            .containsMatchIn(line) -> Progress(Stage.Processing)
+        line.startsWith("[ExtractAudio]") -> Progress(Stage.Processing, detail = "Converting audio")
+        line.startsWith("[VideoRemuxer]") -> Progress(Stage.Processing, detail = "Remuxing video")
+        line.startsWith("[Metadata]") -> Progress(Stage.Processing, detail = "Writing tags")
+        line.startsWith("[EmbedThumbnail]") ->
+            Progress(Stage.Processing, detail = "Adding cover art")
         else -> null
     }
 }

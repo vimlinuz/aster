@@ -55,7 +55,7 @@ class DownloadService : Service() {
                 .setOnlyAlertOnce(true)
                 .setContentTitle(task?.title ?: "Aster")
         if (task != null) {
-            builder.setContentText("${task.stage}  ${task.detail}")
+            builder.setContentText(task.statusText)
             if (task.stage.active) builder.setProgress(100, task.percent, task.percent < 0)
             if (task.stage != Stage.Publishing && task.stage != Stage.Completed) {
                 val action = if (task.stage == Stage.Failed) "Retry" else "Cancel"
@@ -352,6 +352,7 @@ class DownloadService : Service() {
             return@supervisorScope
         }
         val file = work.await()
+        app.liveTransfers.value = app.liveTransfers.value - id
         publisher.withLock {
             if (queue.transition(id, Stage.Publishing) == 0) return@supervisorScope
             publishing = id

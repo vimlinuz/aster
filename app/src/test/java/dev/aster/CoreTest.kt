@@ -51,6 +51,35 @@ class CoreTest {
     }
 
     @Test
+    fun showsOnlyActiveSpeedAndLabelsProcessing() {
+        val row =
+            Task(
+                url = "https://example.org",
+                title = "A",
+                key = "a",
+                mode = Mode.Video,
+                destination = "",
+                batch = "batch",
+                stage = Stage.Downloading,
+                detail = "1.50MiB/s · ETA 00:12",
+            )
+        val saving = row.copy(stage = Stage.Publishing, detail = "")
+        assertEquals(
+            "2.0 MiB/s",
+            combinedSpeed(
+                listOf(row, row.copy(detail = "512KiB/s"), row.copy(stage = Stage.Waiting))
+            ),
+        )
+        assertNull(combinedSpeed(listOf(saving)))
+        assertEquals("Saving", saving.statusText)
+        val conversion = requireNotNull(parseProgress("[ExtractAudio] Destination: example.mp3"))
+        assertEquals(
+            "Converting audio",
+            row.copy(stage = conversion.stage, detail = conversion.detail).statusText,
+        )
+    }
+
+    @Test
     fun music() {
         assertEquals(
             listOf(

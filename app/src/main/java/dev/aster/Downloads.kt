@@ -58,7 +58,7 @@ fun Transfer(
             val details =
                 when {
                     stage == Stage.Failed -> task.detail.ifBlank { "Failed" }
-                    small -> stage.name + "  " + task.detail
+                    small -> task.statusText
                     else ->
                         listOfNotNull(
                                 task.mode.name,
@@ -66,7 +66,7 @@ fun Transfer(
                                 task.quality
                                     ?.takeIf { it > 0 }
                                     ?.let { if (task.mode == Mode.Music) "$it kbps" else "${it}p" },
-                                stage.name,
+                                task.stageLabel,
                             )
                             .joinToString(" · ")
                 }
@@ -99,7 +99,7 @@ fun Transfer(
                     listOfNotNull(
                             batchLabel,
                             if (task.percent >= 0) "${task.percent}%" else null,
-                            task.detail.takeIf { it.isNotBlank() },
+                            task.detail.takeIf { stage != Stage.Processing && it.isNotBlank() },
                         )
                         .joinToString(" · "),
                     Modifier.weight(1f),
@@ -108,6 +108,20 @@ fun Transfer(
                 actions()
             }
         }
+    }
+}
+
+@Composable
+private fun QueueSpeed(model: AsterModel) {
+    val live by model.app.liveTransfers.collectAsStateWithLifecycle()
+    val speed = combinedSpeed(live.values) ?: return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(bottom = 10.dp),
+    ) {
+        Icon(Icons.Outlined.Download, null, Modifier.size(16.dp), tint = palette.primary)
+        Text("$speed total", style = MaterialTheme.typography.labelMedium, color = palette.primary)
     }
 }
 
@@ -144,6 +158,7 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                     }
             }
         }
+    if (!history && list.running) QueueSpeed(model)
     key(filter, parentId) {
         val shown =
             remember(model, filter, parentId) {

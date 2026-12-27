@@ -139,7 +139,7 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
                     Icons.Outlined.Speed,
                     "Rate limits & retries",
                     if (rate > 0) "1 transfer • $rate KiB/s • 10 retries"
-                    else "2 transfers • Unlimited • 10 retries",
+                    else "Up to 2 transfers • Unlimited • 10 retries",
                     { dialog = "Rate limit" },
                 )
             }
