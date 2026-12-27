@@ -156,7 +156,7 @@ private fun Home(model: AsterModel, rows: List<Task>, video: Boolean) {
             )
         }
         item { Choices(Mode.entries.map { it.name }, mode.name) { mode = Mode.valueOf(it) } }
-        rows.find { it.stage.active }?.let { item { Summary(it, rows) } }
+        rows.find { it.stage.active }?.let { item { Transfer(it, rows, true) } }
         if (status.isNotBlank())
             item {
                 Text(status)
