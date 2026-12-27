@@ -7,6 +7,16 @@ import org.junit.Test
 
 class CoreTest {
     @Test
+    fun transferErrorsUseTheFinalCauseWithoutLeakingUrls() {
+        val message =
+            "WARNING: ffmpeg version\nERROR: unable to download video data: HTTP Error 403: Forbidden https://example.org/private"
+        assertEquals("The site denied the download (403). Retry later.", downloadFailure(message))
+        assertTrue(downloadFailure("HTTP Error 429").contains("429"))
+        assertTrue(downloadFailure("Requested format is not available").contains("quality"))
+        assertFalse(downloadFailure("https://example.org/private").contains("private"))
+    }
+
+    @Test
     fun music() {
         assertEquals(
             listOf("-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0"),

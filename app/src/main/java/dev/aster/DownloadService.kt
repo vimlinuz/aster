@@ -101,15 +101,7 @@ class DownloadService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message =
-                    when {
-                        e.message?.contains("No space", true) == true -> "Insufficient storage"
-                        e.message?.contains("codec", true) == true ->
-                            "Codec incompatible with output container"
-                        e.message?.contains("ffmpeg", true) == true ->
-                            "FFmpeg processing failed. Check codec compatibility."
-                        else -> "Download failed. Check availability, connection and free space."
-                    }
+                val message = downloadFailure(e.message)
                 queue.transition(task.id, Stage.Failed, message)
             } finally {
                 app.liveTransfer.value = null
