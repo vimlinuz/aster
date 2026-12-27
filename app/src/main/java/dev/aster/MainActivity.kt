@@ -12,8 +12,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,6 +35,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -124,11 +131,18 @@ internal fun Screens(model: AsterModel) {
                         else {
                             val direction = if (targetState > initialState) 1 else -1
                             val enter =
-                                slideInHorizontally(tween(TabMillis)) { direction * it / 8 } +
-                                    fadeIn(tween(155, 55))
+                                slideInHorizontally(spring(dampingRatio = 1f, stiffness = 480f)) {
+                                    direction * it / 16
+                                } +
+                                    scaleIn(
+                                        spring(dampingRatio = 1f, stiffness = 480f),
+                                        initialScale = .983f,
+                                    ) +
+                                    fadeIn(tween(155, 25))
                             val exit =
-                                slideOutHorizontally(tween(150)) { -direction * it / 12 } +
-                                    fadeOut(tween(105))
+                                slideOutHorizontally(tween(150)) { -direction * it / 24 } +
+                                    scaleOut(tween(150), targetScale = .988f) +
+                                    fadeOut(tween(110))
                             enter togetherWith exit
                         }
                     },
@@ -188,8 +202,6 @@ private fun ActiveIndicator(model: AsterModel, row: Task, modifier: Modifier) {
     }
 }
 
-private const val TabMillis = 240
-
 private val tabs =
     listOf(
         "Home" to Icons.Outlined.Home,
@@ -203,8 +215,20 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
     val density = LocalDensity.current
     val available = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val extra = (78 * density.fontScale).dp.takeIf { available >= 226.dp + it } ?: 0.dp
-    val duration = if (reduceMotion) 0 else TabMillis
-    val position = animateDpAsState(48.dp * page, tween(duration), label = "Selected pill")
+    // The front moves first. The trailing edge catches up without overshooting the dock.
+    val target = 48.dp * page
+    val front =
+        animateDpAsState(
+            target,
+            if (reduceMotion) snap() else spring(.85f, 650f),
+            label = "Pill front",
+        )
+    val tail =
+        animateDpAsState(
+            target,
+            if (reduceMotion) snap() else spring(1f, 450f),
+            label = "Pill tail",
+        )
     Surface(
         modifier.padding(horizontal = 12.dp),
         shape = CircleShape,
@@ -213,28 +237,46 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
         border = glassEdge,
     ) {
         Box(Modifier.padding(5.dp)) {
-            // The expanded label adds width only to the selected tab. Each preceding icon uses 48
-            // dp.
+            val direction =
+                if (
+                    androidx.compose.ui.platform.LocalLayoutDirection.current ==
+                        androidx.compose.ui.unit.LayoutDirection.Rtl
+                )
+                    -1
+                else 1
             Box(
-                Modifier.offset {
-                        androidx.compose.ui.unit.IntOffset(position.value.roundToPx(), 0)
+                Modifier.size(48.dp + extra, 48.dp)
+                    .graphicsLayer {
+                        val x = front.value.toPx()
+                        val lag = (tail.value.toPx() - x).coerceIn(-14.dp.toPx(), 14.dp.toPx())
+                        translationX = direction * (x + lag / 2)
+                        scaleX = 1f + kotlin.math.abs(lag) / size.width
+                        scaleY = 1f - kotlin.math.abs(lag) / size.height * .16f
                     }
-                    .size(48.dp + extra, 48.dp)
                     .background(palette.primary, CircleShape)
             )
             Row {
                 tabs.forEachIndexed { index, (label, icon) ->
                     val selected = page == index
-                    val width by
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val scale =
+                        animateFloatAsState(
+                            if (pressed && !reduceMotion) .9f else 1f,
+                            if (reduceMotion) snap()
+                            else if (pressed) tween(75) else spring(.62f, 620f),
+                            label = "Tab press",
+                        )
+                    val width =
                         animateDpAsState(
                             if (selected) 48.dp + extra else 48.dp,
-                            tween(duration),
+                            if (reduceMotion) snap() else spring(1f, 550f),
                             label = "Tab width",
                         )
                     val tint by
                         animateColorAsState(
                             if (selected) palette.onPrimary else palette.onSurfaceVariant,
-                            tween(duration),
+                            if (reduceMotion) snap() else tween(170),
                             label = "Tab color",
                         )
                     Surface(
@@ -243,10 +285,23 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
                         shape = CircleShape,
                         color = Color.Transparent,
                         contentColor = tint,
-                        modifier = Modifier.size(width, 48.dp),
+                        interactionSource = interaction,
+                        modifier =
+                            Modifier.height(48.dp).layout { measurable, constraints ->
+                                val w =
+                                    width.value
+                                        .roundToPx()
+                                        .coerceIn(constraints.minWidth, constraints.maxWidth)
+                                val item =
+                                    measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                                layout(item.width, item.height) { item.place(0, 0) }
+                            },
                     ) {
                         Row(
-                            Modifier.clipToBounds(),
+                            Modifier.clipToBounds().graphicsLayer {
+                                scaleX = scale.value
+                                scaleY = scale.value
+                            },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -256,14 +311,14 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
                                     visible = selected,
                                     enter =
                                         expandHorizontally(
-                                            tween(duration),
+                                            if (reduceMotion) snap() else spring(1f, 550f),
                                             expandFrom = Alignment.Start,
-                                        ) + fadeIn(tween(duration)),
+                                        ) + fadeIn(if (reduceMotion) snap() else tween(135, 55)),
                                     exit =
                                         shrinkHorizontally(
-                                            tween(duration),
+                                            if (reduceMotion) snap() else spring(1f, 550f),
                                             shrinkTowards = Alignment.Start,
-                                        ) + fadeOut(tween(duration / 2)),
+                                        ) + fadeOut(if (reduceMotion) snap() else tween(85)),
                                 ) {
                                     Text(
                                         label,
