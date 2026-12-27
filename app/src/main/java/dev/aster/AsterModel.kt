@@ -13,6 +13,26 @@ import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+data class PlaylistSelection(
+    val entries: List<Entry> = emptyList(),
+    val selected: Set<Int> = emptySet(),
+    val edited: Boolean = false,
+    val complete: Boolean = false,
+) {
+    fun append(batch: List<Entry>): PlaylistSelection {
+        val extra =
+            if (edited) emptyList()
+            else
+                batch.mapIndexedNotNull { index, entry ->
+                    (entries.size + index).takeIf { validUrl(entry.url) }
+                }
+        return copy(
+            entries = entries + batch,
+            selected = if (extra.isEmpty()) selected else selected + extra,
+        )
+    }
+}
+
 class AsterModel(application: Application) : AndroidViewModel(application) {
     val app = application as Aster
     private val queue = app.queue
@@ -26,6 +46,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     val url = MutableStateFlow("")
     val page = MutableStateFlow(0)
     val preview = MutableStateFlow<Preview?>(null)
+    val selection = MutableStateFlow(PlaylistSelection())
     val status = MutableStateFlow("")
     val versions =
         flow {
@@ -70,6 +91,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         lookup?.cancel()
         url.value = text.trim()
         preview.value = null
+        selection.value = PlaylistSelection()
         status.value = ""
         if (url.value.isBlank()) return
         val link = url.value
@@ -128,20 +150,34 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun chooseVideos(indices: Set<Int>) {
+        selection.update { it.copy(selected = indices, edited = true) }
+    }
+
     suspend fun selectVideos(link: String): Boolean = coroutineScope {
         val tag = "select-${UUID.randomUUID()}"
+        var offset = selection.value.entries.size
         val work =
             async(Dispatchers.IO) {
-                runCatching { app.engine.preview(link, true, tag) }.getOrNull()
+                runCatching {
+                        app.engine.streamEntries(link, offset, tag) { batch ->
+                            if (!isActive || url.value != link) false
+                            else {
+                                selection.update {
+                                    if (it.entries.size == offset && isActive && url.value == link)
+                                        it.append(batch)
+                                    else it
+                                }
+                                offset += batch.size
+                                selection.value.entries.size == offset
+                            }
+                        }
+                    }
+                    .isSuccess
             }
         try {
-            val result = work.await() ?: return@coroutineScope false
-            if (url.value != link) return@coroutineScope false
-            val cover = preview.value?.thumbnail
-            preview.value =
-                if (isPlaylistCover(cover) && !isPlaylistCover(result.thumbnail))
-                    result.copy(thumbnail = cover)
-                else result
+            if (!work.await() || url.value != link) return@coroutineScope false
+            selection.update { it.copy(complete = true) }
             true
         } finally {
             if (!work.isCompleted)

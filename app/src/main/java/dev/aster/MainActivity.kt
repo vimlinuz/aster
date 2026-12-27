@@ -349,7 +349,7 @@ private fun ColumnScope.Home(
     val preview by model.preview.collectAsStateWithLifecycle()
     val status by model.status.collectAsStateWithLifecycle()
     var configure by rememberSaveable(url) { mutableStateOf(false) }
-    var selected by
+    var initialSelection by
         rememberSaveable(
             preview,
             stateSaver =
@@ -367,8 +367,11 @@ private fun ColumnScope.Home(
             )
         }
     var skip by rememberSaveable(preview) { mutableStateOf(true) }
-    val media = preview
-    LaunchedEffect(media) { if (media == null) showPlaylist(false) }
+    val picking = playlist && preview?.summary == true
+    val selection by model.selection.collectAsStateWithLifecycle()
+    val selected = if (picking) selection.selected else initialSelection
+    val media = if (picking) preview?.copy(entries = selection.entries) else preview
+    LaunchedEffect(preview) { if (preview == null) showPlaylist(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val prefs by model.prefs.collectAsStateWithLifecycle()
@@ -385,38 +388,27 @@ private fun ColumnScope.Home(
         configure = false
         showPlaylist(true)
     }
-    if (media != null && playlist && media.summary) {
-        BackHandler { showPlaylist(false) }
+    if (media != null && playlist) {
         var failed by remember(url) { mutableStateOf(false) }
-        LaunchedEffect(url, failed) {
-            if (!failed && !model.selectVideos(url)) failed = true
+        if (picking && !selection.complete && !failed) {
+            LaunchedEffect(url) { if (!model.selectVideos(url)) failed = true }
         }
-        Header("Select videos") { TextButton({ showPlaylist(false) }) { Text("Back") } }
-        Text(
-            media.title,
-            style = asterType.titleMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(16.dp))
-        if (failed) {
-            Text("Could not load the video list.")
-            TextButton({ failed = false }) { Text("Retry") }
-        } else {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Loading videos…", Modifier.padding(top = 12.dp))
-        }
-    } else if (media != null && playlist) {
         Playlist(
             model,
             media,
             mode,
             selected,
-            { selected = it },
+            { if (picking) model.chooseVideos(it) else initialSelection = it },
             skip,
             { skip = it },
             { showPlaylist(false) },
-            { configure = true },
+            {
+                if (picking) model.chooseVideos(selected)
+                configure = true
+            },
+            loading = picking && !selection.complete && !failed,
+            failed = failed,
+            retry = { failed = false },
         )
     } else {
         LinkScreen(model, url, status, media, mini) {

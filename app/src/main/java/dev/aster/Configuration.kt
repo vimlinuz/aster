@@ -280,6 +280,9 @@ fun ColumnScope.Playlist(
     onSkip: (Boolean) -> Unit,
     back: () -> Unit,
     next: () -> Unit,
+    loading: Boolean,
+    failed: Boolean,
+    retry: () -> Unit,
 ) {
     BackHandler { back() }
     val prefs by model.prefs.collectAsStateWithLifecycle()
@@ -298,13 +301,24 @@ fun ColumnScope.Playlist(
     Row(Modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Spacer(Modifier.weight(1f))
-        Text("${selected.size} selected", style = asterType.labelSmall)
+        Text(
+            if (loading) "${entries.size} loaded" else "${selected.size} selected",
+            style = asterType.labelSmall,
+        )
         IconToggleButton(options, { options = it }) {
             Icon(Icons.Outlined.Tune, "Playlist options")
         }
     }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { MediaHeading(media) }
+        if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (failed)
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Could not load more videos.", Modifier.weight(1f))
+                    TextButton(retry) { Text("Retry") }
+                }
+            }
         if (options)
             item {
                 TextField(
@@ -320,7 +334,9 @@ fun ColumnScope.Playlist(
             }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill("Select all") { select(selected + shown.filter { validUrl(entries[it].url) }) }
+                Pill(if (loading || failed) "Select loaded" else "Select all") {
+                    select(selected + shown.filter { validUrl(entries[it].url) })
+                }
                 Pill("Clear selection") { select(selected - shown.toSet()) }
                 if (options)
                     Pill("Invert") {
@@ -345,7 +361,7 @@ fun ColumnScope.Playlist(
                     model.set(playlistFolders, it)
                 }
             }
-        if (shown.isEmpty()) item { Text("No matching items") }
+        if (shown.isEmpty() && !loading && !failed) item { Text("No matching items") }
         items(shown, key = { it }) { i ->
             val entry = entries[i]
             val downloaded = entry.key in archived

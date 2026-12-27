@@ -123,12 +123,14 @@ class YtDlpEngine(private val context: Context) : Engine {
         )
     }
 
-    fun discover(parent: Task, emit: (List<Entry>) -> Boolean) {
-        require(validUrl(parent.url))
+    fun discover(parent: Task, emit: (List<Entry>) -> Boolean) =
+        streamEntries(parent.url, requireNotNull(parent.cursor), "aster-${parent.id}", emit)
+
+    fun streamEntries(url: String, offset: Int, tag: String, emit: (List<Entry>) -> Boolean) {
+        require(validUrl(url))
         initialized
-        val offset = requireNotNull(parent.cursor)
         val request =
-            YoutubeDLRequest(parent.url)
+            YoutubeDLRequest(url)
                 .addCommands(
                     pipeline +
                         listOf(
@@ -153,7 +155,7 @@ class YtDlpEngine(private val context: Context) : Engine {
             }
         }
         val result =
-            YoutubeDL.execute(request, "aster-${parent.id}", false) { _, _, line ->
+            YoutubeDL.execute(request, tag, false) { _, _, line ->
                 if (failure == null && line.isNotBlank())
                     try {
                         val item = JSONObject(line)
