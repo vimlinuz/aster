@@ -1,9 +1,13 @@
 {
   description = "Aster Android development";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.treefmt-nix.url = "github:numtide/treefmt-nix";
+  inputs.treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
   outputs =
     {
+      self,
       nixpkgs,
+      treefmt-nix,
       ...
     }:
     let
@@ -15,6 +19,7 @@
           android_sdk.accept_license = true;
         };
       };
+      formatting = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
       buildToolsVersion = "36.0.0";
       sdk =
         (pkgs.androidenv.composeAndroidPackages {
@@ -26,8 +31,11 @@
       buildTools = "${home}/build-tools/${buildToolsVersion}";
     in
     {
+      formatter.${system} = formatting.config.build.wrapper;
+      checks.${system}.formatting = formatting.config.build.check self;
       devShells.${system}.default = pkgs.mkShell {
         packages = [
+          formatting.config.build.wrapper
           pkgs.jdk21_headless
           sdk
           pkgs.unzip
