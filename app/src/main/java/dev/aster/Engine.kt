@@ -61,6 +61,21 @@ class YtDlpEngine(private val context: Context) : Engine {
         FFmpeg.init(context)
     }
 
+    private val pipeline by lazy {
+        val plugins = File(context.noBackupFilesDir, "pipeline-plugins")
+        val module = File(plugins, "aster/yt_dlp_plugins/postprocessor/aster_pipeline.py")
+        module.parentFile!!.mkdirs()
+        context.assets.open("aster_pipeline.py").use { source ->
+            module.outputStream().use { source.copyTo(it) }
+        }
+        listOf(
+            "--plugin-dirs",
+            plugins.absolutePath,
+            "--use-postprocessor",
+            "AsterPipeline:when=before_dl",
+        )
+    }
+
     fun versions(): String {
         mediaTools
         val yt =
@@ -115,15 +130,16 @@ class YtDlpEngine(private val context: Context) : Engine {
         val request =
             YoutubeDLRequest(parent.url)
                 .addCommands(
-                    listOf(
-                        "--flat-playlist",
-                        "--yes-playlist",
-                        "--lazy-playlist",
-                        "--playlist-start",
-                        (offset + 1).toString(),
-                        "--print",
-                        "%(.{id,title,url,webpage_url,ie_key,extractor_key,thumbnail,thumbnails,duration,playlist_index})j",
-                    )
+                    pipeline +
+                        listOf(
+                            "--flat-playlist",
+                            "--yes-playlist",
+                            "--lazy-playlist",
+                            "--playlist-start",
+                            (offset + 1).toString(),
+                            "--print",
+                            "%(.{id,title,url,webpage_url,ie_key,extractor_key,thumbnail,thumbnails,duration,playlist_index})j",
+                        )
                 )
         // The wrapper delivers each stdout line on a reader thread. Never throw out of that
         // callback: the process could block on a full pipe before execute() joins the reader.
@@ -183,13 +199,14 @@ class YtDlpEngine(private val context: Context) : Engine {
         val request =
             YoutubeDLRequest(task.url)
                 .addCommands(
-                    DownloadOptions.arguments(
-                        task.mode,
-                        rate,
-                        task.extension,
-                        task.quality ?: 0,
-                        task.embed != false,
-                    ) +
+                    pipeline +
+                        DownloadOptions.arguments(
+                            task.mode,
+                            rate,
+                            task.extension,
+                            task.quality ?: 0,
+                            task.embed != false,
+                        ) +
                         listOf(
                             "--no-playlist",
                             "--playlist-items",
@@ -222,10 +239,16 @@ fun parseProgress(line: String): Progress? {
                 values[1].toDouble().toInt(),
                 "${values[2]} · ETA ${values[3]}",
             )
+        line == "[AsterPipeline] Aster: prepared" ->
+            Progress(Stage.Waiting, detail = "Ready to download")
+        line == "[AsterPipeline] Aster: transferring" -> Progress(Stage.Downloading)
+        line == "[AsterPipeline] Aster: rate limited" ->
+            Progress(Stage.Waiting, detail = "Site rate limit · waiting to retry")
+        line == "[_Process] Aster: processing" -> Progress(Stage.Processing)
         line.contains("Sleeping") -> Progress(Stage.Waiting)
         line.startsWith("[download]") -> Progress(Stage.Downloading)
         line.startsWith("[Merger]") -> Progress(Stage.Processing, detail = "Merging")
-        Regex("""^\[(ExtractAudio|Metadata|EmbedThumbnail|VideoRemuxer|ThumbnailsConvertor)]""")
+        Regex("""^\[(ExtractAudio|Metadata|EmbedThumbnail|VideoRemuxer)]""")
             .containsMatchIn(line) -> Progress(Stage.Processing)
         else -> null
     }

@@ -43,12 +43,6 @@ fun safeName(title: String) =
 object DownloadOptions {
     private val transferOptions =
         listOf(
-            "--sleep-requests",
-            "1",
-            "--sleep-interval",
-            "5",
-            "--max-sleep-interval",
-            "15",
             "--retries",
             "10",
             "--fragment-retries",
@@ -109,7 +103,9 @@ object DownloadOptions {
                         format,
                     )
             } +
-            if (rate > 0) listOf("--limit-rate", rate.toString() + "K") else emptyList()
+            if (rate > 0)
+                listOf("--limit-rate", rate.toString() + "K", "--concurrent-fragments", "1")
+            else listOf("--concurrent-fragments", "4")
 }
 
 // The generic extractor often uses the filename as ID across unrelated sites.

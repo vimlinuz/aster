@@ -29,7 +29,17 @@ class CoreTest {
     @Test
     fun music() {
         assertEquals(
-            listOf("-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0"),
+            listOf(
+                "-f",
+                "bestaudio/best",
+                "-x",
+                "--audio-format",
+                "mp3",
+                "--audio-quality",
+                "0",
+                "--concurrent-fragments",
+                "4",
+            ),
             DownloadOptions.arguments(Mode.Music, 0).drop(DownloadOptions.shared.size),
         )
     }
@@ -46,6 +56,8 @@ class CoreTest {
                 "mp4",
                 "--limit-rate",
                 "512K",
+                "--concurrent-fragments",
+                "1",
             ),
             DownloadOptions.arguments(Mode.Video, 512).drop(DownloadOptions.shared.size),
         )
@@ -132,6 +144,8 @@ class CoreTest {
             parseProgress("[download]  46.1% of 12MiB at  2.32MiB/s ETA 00:05"),
         )
         assertEquals(Stage.Processing, parseProgress("[Merger] Merging")?.stage)
+        assertEquals(Stage.Waiting, parseProgress("[AsterPipeline] Aster: rate limited")?.stage)
+        assertEquals(Stage.Processing, parseProgress("[_Process] Aster: processing")?.stage)
         assertNull(parseProgress("https://example.org/private"))
     }
 

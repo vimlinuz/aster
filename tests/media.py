@@ -45,6 +45,16 @@ with tempfile.TemporaryDirectory() as directory:
                 raise RuntimeError("Missing bundled raw/ytdlp resource")
             resource = match.group(1)
         engine = archive.extract(resource, root)
+    plugins = root / "plugins"
+    module = plugins / "aster/yt_dlp_plugins/postprocessor/aster_pipeline.py"
+    module.parent.mkdir(parents=True)
+    module.write_bytes(Path("app/src/main/assets/aster_pipeline.py").read_bytes())
+    pipeline = [
+        "--plugin-dirs",
+        plugins,
+        "--use-postprocessor",
+        "AsterPipeline:when=before_dl",
+    ]
     source = root / "fixture.mp4"
     run(
         "ffmpeg",
@@ -102,6 +112,7 @@ with tempfile.TemporaryDirectory() as directory:
             sys.executable,
             engine,
             "--ignore-config",
+            *pipeline,
             "--flat-playlist",
             "--yes-playlist",
         ]
@@ -134,12 +145,9 @@ with tempfile.TemporaryDirectory() as directory:
             "--ignore-config",
             "--no-overwrites",
             "--part",
-            "--sleep-requests",
-            "1",
-            "--sleep-interval",
-            "5",
-            "--max-sleep-interval",
-            "15",
+            *pipeline,
+            "--concurrent-fragments",
+            "4",
             "--retries",
             "10",
             "--fragment-retries",
