@@ -28,6 +28,23 @@ class QueueTest {
     private val row = Task(1, "https://example.org/a", "A", "site:a", Mode.Music, "", "playlist")
 
     @Test
+    fun reservationsSerializeDuplicatesAndSurvivePauseResume() = runBlocking {
+        val db = open()
+        val queue = db.queue()
+        queue.insert(listOf(row, row.copy(id = 2), row.copy(id = 3, key = "site:b")))
+        assertEquals(row, queue.nextAvailable(emptyList()))
+        queue.transition(1, Stage.Downloading)
+        assertEquals(3L, queue.nextAvailable(listOf(1))!!.id)
+        queue.transition(1, Stage.Paused)
+        queue.resumeAll()
+        assertNull(queue.nextAvailable(listOf(1, 3)))
+        queue.complete(row, "content://saved")
+        assertEquals(2L, queue.nextAvailable(listOf(3))!!.id)
+        assertTrue(queue.archived(row.key, row.mode, row.destination))
+        db.close()
+    }
+
+    @Test
     fun persistsAndContinues() = runBlocking {
         val db = open()
         db.queue()

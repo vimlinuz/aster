@@ -45,6 +45,7 @@ data class QueueStatus(
     val running: Boolean = false,
     val queued: Boolean = false,
     val paused: Boolean = false,
+    val currentId: Long? = null,
     val position: Int = 0,
     val total: Int = 0,
 ) {
@@ -91,6 +92,7 @@ abstract class Queue {
         SELECT EXISTS(SELECT 1 FROM current) OR EXISTS(SELECT 1 FROM Task WHERE stage='Discovering') AS running,
           EXISTS(SELECT 1 FROM Task WHERE stage='Queued') AS queued,
           EXISTS(SELECT 1 FROM Task WHERE stage='Paused') AS paused,
+          (SELECT id FROM current) AS currentId,
           (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch AND t.cursor IS NULL WHERE t.id<=c.id) AS position,
           (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch AND t.cursor IS NULL) AS total"""
     )
@@ -202,6 +204,15 @@ abstract class Queue {
 
     @Query("SELECT * FROM Task WHERE cursor IS NULL AND stage='Queued' ORDER BY id LIMIT 1")
     abstract suspend fun next(): Task?
+
+    // Keep a task reserved until its worker exits, including during a fast pause/resume.
+    @Query(
+        """SELECT t.* FROM Task t WHERE t.cursor IS NULL AND t.stage='Queued'
+           AND NOT EXISTS (SELECT 1 FROM Task r WHERE r.id IN (:busy)
+             AND (r.id=t.id OR (r.`key`=t.`key` AND r.mode=t.mode AND r.destination=t.destination)))
+           ORDER BY t.id LIMIT 1"""
+    )
+    abstract suspend fun nextAvailable(busy: List<Long>): Task?
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM Archive WHERE `key`=:key AND mode=:mode AND destination=:destination)"
