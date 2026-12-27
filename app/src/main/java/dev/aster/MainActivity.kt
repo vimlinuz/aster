@@ -12,22 +12,28 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -100,23 +106,57 @@ internal fun Screens(model: AsterModel) {
                 contentAlignment = Alignment.TopCenter,
             ) {
                 var playlist by rememberSaveable(page) { mutableStateOf(false) }
-                Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+                val active by model.activeTask.collectAsStateWithLifecycle(null)
+                val mini = active.takeIf { page != 1 && !playlist && !WindowInsets.isImeVisible }
+                Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(horizontal = 20.dp)) {
                     key(page) {
                         when (page) {
                             0 ->
-                                Home(model, prefs[defaultVideo] == true, playlist) { playlist = it }
+                                Home(model, prefs[defaultVideo] == true, playlist, mini != null) {
+                                    playlist = it
+                                }
                             1 -> Downloads(model)
-                            2 -> Settings(model, prefs)
+                            2 -> Downloads(model, history = true, mini = mini != null)
+                            3 -> Settings(model, prefs, mini != null)
                         }
                     }
                 }
-                if (!playlist && !WindowInsets.isImeVisible)
+                if (!playlist && !WindowInsets.isImeVisible) {
+                    if (mini != null)
+                        ActiveIndicator(
+                            model,
+                            mini,
+                            Modifier.align(Alignment.BottomCenter)
+                                .padding(start = 20.dp, end = 20.dp, bottom = 84.dp),
+                        )
                     Dock(
                         page,
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
                         prefs[reduceMotion] == true,
                     ) {
                         model.page.value = it
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveIndicator(model: AsterModel, row: Task, modifier: Modifier) {
+    Surface(
+        onClick = { model.page.value = 1 },
+        modifier = modifier.widthIn(max = 480.dp),
+        shape = round,
+        color = palette.surfaceContainerHigh.copy(alpha = .97f),
+        border = glassEdge,
+        shadowElevation = 4.dp,
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Transfer(model, row, small = true) {
+                if (row.stage != Stage.Publishing)
+                    IconButton({ model.change(row, Stage.Paused) }) {
+                        Icon(Icons.Outlined.Pause, "Pause")
                     }
             }
         }
@@ -126,23 +166,29 @@ internal fun Screens(model: AsterModel) {
 @Composable
 private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (Int) -> Unit) {
     Surface(
-        modifier.padding(horizontal = 20.dp).widthIn(max = 430.dp).fillMaxWidth(),
+        modifier.padding(horizontal = 12.dp),
         shape = CircleShape,
-        color = palette.surfaceContainerHigh,
+        color = palette.surfaceContainerHigh.copy(alpha = .94f),
         shadowElevation = 4.dp,
-        border = BorderStroke(1.dp, palette.outlineVariant.copy(alpha = .48f)),
+        border = glassEdge,
     ) {
         Row(Modifier.padding(5.dp)) {
             listOf(
                     "Home" to Icons.Outlined.Home,
                     "Downloads" to Icons.Outlined.Download,
+                    "History" to Icons.Outlined.History,
                     "Settings" to Icons.Outlined.Settings,
                 )
                 .forEachIndexed { i, (label, icon) ->
                     val active = page == i
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val expanded =
+                        active &&
+                            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >=
+                                180 + 112 * density.fontScale
                     val tint by
                         androidx.compose.animation.animateColorAsState(
-                            if (active) palette.secondaryContainer else Color.Transparent,
+                            if (active) palette.primary else Color.Transparent,
                             animationSpec =
                                 androidx.compose.animation.core.tween(if (reduceMotion) 0 else 120),
                             label = "Tab",
@@ -152,29 +198,24 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
                         onClick = { choose(i) },
                         shape = CircleShape,
                         color = tint,
-                        contentColor =
-                            if (active) palette.onSecondaryContainer else palette.onSurfaceVariant,
-                        modifier =
-                            Modifier.weight(if (i == 1) 1.28f else if (i == 2) 1.12f else 1f),
+                        contentColor = if (active) palette.onPrimary else palette.onSurfaceVariant,
                     ) {
-                        BoxWithConstraints(
-                            Modifier.heightIn(min = 48.dp),
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            Modifier.heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
+                                .padding(horizontal = if (expanded) 16.dp else 0.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
                         ) {
-                            val compact =
-                                maxWidth < 86.dp && i != 0 ||
-                                    maxWidth < 67.dp ||
-                                    androidx.compose.ui.platform.LocalDensity.current.fontScale >
-                                        1.18f
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(icon, if (compact) label else null, Modifier.size(19.dp))
-                                if (!compact) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(label, fontSize = 13.sp, maxLines = 1)
-                                }
+                            Icon(icon, if (expanded) null else label, Modifier.size(20.dp))
+                            if (expanded) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -188,6 +229,7 @@ private fun ColumnScope.Home(
     model: AsterModel,
     video: Boolean,
     playlist: Boolean,
+    mini: Boolean,
     showPlaylist: (Boolean) -> Unit,
 ) {
     val url by model.url.collectAsStateWithLifecycle()
@@ -210,7 +252,21 @@ private fun ColumnScope.Home(
     LaunchedEffect(media) { if (media == null) showPlaylist(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val prefs by model.prefs.collectAsStateWithLifecycle()
+    var mode by
+        rememberSaveable(url, video) { mutableStateOf(if (video) Mode.Video else Mode.Music) }
+    fun submit(options: DownloadConfig) {
+        if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val source = media ?: return
+        model.enqueue(
+            source.entries.filterIndexed { i, _ -> i in selected },
+            options,
+            skip,
+            source.title.takeIf { source.playlist },
+        )
+        configure = false
+        showPlaylist(false)
+    }
     if (media != null && playlist) {
         Playlist(
             model,
@@ -223,178 +279,364 @@ private fun ColumnScope.Home(
             { configure = true },
         )
     } else {
-        val current = model.activeTask.collectAsStateWithLifecycle(initialValue = null)
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = 105.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Header("Aster", brand = true)
-            }
-            item {
-                TextField(
+        LinkScreen(model, url, status, media, mini) {
+            if (media != null) {
+                PreviewCard(
+                    media,
                     url,
-                    model::input,
-                    Modifier.fillMaxWidth().border(1.dp, palette.outlineVariant, round),
-                    singleLine = true,
-                    shape = round,
-                    colors = fieldColors(),
-                    placeholder = { Text("Media or playlist URL") },
-                    leadingIcon = { Icon(Icons.Outlined.Link, null, tint = palette.primary) },
-                    trailingIcon = {
-                        if (url.isNotEmpty())
-                            IconButton({ model.input("") }) {
-                                Icon(Icons.Outlined.Close, "Clear link")
-                            }
-                    },
-                )
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        {
-                            val clip =
-                                model.app.getSystemService(ClipboardManager::class.java).primaryClip
-                            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
-                            if (!text.isNullOrBlank()) {
-                                model.accept(text.toString())
-                                focus.clearFocus()
-                            } else model.message("Copy a media link first")
-                        },
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        border = BorderStroke(1.dp, palette.outlineVariant),
-                    ) {
-                        ActionLabel(Icons.Outlined.ContentPaste, "Paste")
-                    }
-                    FilledTonalButton(
-                        {
-                            focus.clearFocus()
-                            model.input(url)
-                        },
-                        enabled = validUrl(url) && status != "Reading media…",
-                    ) {
-                        ActionLabel(Icons.Outlined.Search, "Fetch info")
-                    }
-                }
-            }
-            if (status.isNotBlank())
-                item {
-                    if (status == "Reading media…") LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(status, color = palette.onSurfaceVariant)
-                }
-            if (media != null)
-                item {
-                    Surface(
-                        shape = round,
-                        color = palette.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box {
-                                Artwork(
-                                    media.thumbnail,
-                                    Modifier.fillMaxWidth().aspectRatio(16f / 9),
-                                    16,
-                                )
-                                if (media.duration > 0)
-                                    Surface(
-                                        Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color.Black.copy(alpha = .7f),
-                                    ) {
-                                        Text(
-                                            duration(media.duration),
-                                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
-                                    }
-                            }
-                            Text(
+                    mode,
+                    { mode = it },
+                    selected.size,
+                    { showPlaylist(true) },
+                    { configure = true },
+                ) {
+                    if (prefs[askLocation] == true) configure = true
+                    else
+                        submit(
+                            DownloadConfig(
+                                mode,
+                                mode.extension,
+                                0,
+                                prefs[mode.folderKey()].orEmpty(),
                                 media.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
+                                prefs[embedTags] != false,
+                                false,
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (media.creator.isNotBlank())
-                                    Text(
-                                        media.creator,
-                                        Modifier.weight(1f, false),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = palette.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                if (media.playlist) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.QueueMusic,
-                                        null,
-                                        Modifier.padding(horizontal = 6.dp).size(17.dp),
-                                        tint = palette.primary,
-                                    )
-                                    Text(
-                                        "${media.entries.size} items",
-                                        color = palette.primary,
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                }
-                            }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Button(
-                                    { configure = true },
-                                    Modifier.weight(1f).heightIn(min = 48.dp),
-                                    enabled = selected.isNotEmpty(),
-                                    contentPadding = PaddingValues(8.dp),
-                                ) {
-                                    ActionLabel(Icons.Outlined.Download, "Download")
-                                }
-                                if (media.playlist)
-                                    FilledTonalButton(
-                                        { showPlaylist(true) },
-                                        Modifier.heightIn(min = 48.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                    ) {
-                                        Text("Select items")
-                                    }
-                            }
-                        }
-                    }
-                }
-            current.value?.let { task ->
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Active download", Modifier.weight(1f))
-                        TextButton({ model.page.value = 1 }) { Text("View all") }
-                    }
-                    Surface(
-                        onClick = { model.page.value = 1 },
-                        shape = round,
-                        color = palette.surfaceContainer,
-                    ) {
-                        Column(Modifier.padding(16.dp)) { Transfer(model, task, small = true) }
-                    }
+                        )
                 }
             }
         }
     }
     if (configure && media != null)
-        Configuration(model, media, video, selected.size, { configure = false }) { options ->
-            if (Build.VERSION.SDK_INT >= 33)
-                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            model.enqueue(
-                media.entries.filterIndexed { i, _ -> i in selected },
-                options,
-                skip,
-                media.title.takeIf { media.playlist },
-            )
-            configure = false
-            showPlaylist(false)
+        Configuration(
+            model,
+            media,
+            mode == Mode.Video,
+            selected.size,
+            { configure = false },
+            ::submit,
+        )
+}
+
+@Composable
+private fun LinkScreen(
+    model: AsterModel,
+    url: String,
+    status: String,
+    media: Preview?,
+    mini: Boolean,
+    preview: @Composable () -> Unit,
+) {
+    val requester = remember { FocusRequester() }
+    var editing by remember { mutableStateOf(false) }
+    val empty = url.isEmpty() && !editing
+    val fetching = status == "Reading media…"
+    val prefs by model.prefs.collectAsStateWithLifecycle()
+    fun paste() {
+        val clip = model.app.getSystemService(ClipboardManager::class.java).primaryClip
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+        if (text.isNullOrBlank()) model.message("Copy a media link first")
+        else {
+            model.accept(text.toString())
+            editing = false
         }
+    }
+    BackHandler(editing) { editing = false }
+    LaunchedEffect(media) { if (media != null) editing = false }
+    LaunchedEffect(editing) { if (editing) requester.requestFocus() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val available = maxHeight
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = available)
+                .padding(bottom = if (editing) 16.dp else if (mini) 188.dp else 92.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Header("Aster", brand = true) {
+                if (editing) TextButton({ editing = false }) { Text("Cancel") }
+            }
+            if (empty) {
+                Spacer(Modifier.weight(1f))
+                Image(
+                    painterResource(
+                        if (darkSurface) R.drawable.orbit_dark else R.drawable.orbit_light
+                    ),
+                    null,
+                    Modifier.size(224.dp, 176.dp)
+                        .background(
+                            Brush.radialGradient(listOf(Color(0x264285F4), Color.Transparent))
+                        ),
+                )
+                Text(
+                    "What would you\nlike to download?",
+                    style = asterType.headlineMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    "Paste a video, audio or playlist link to get started.",
+                    Modifier.padding(top = 8.dp, bottom = 24.dp),
+                    style = asterType.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = palette.onSurfaceVariant,
+                )
+            } else if (editing) {
+                Text(
+                    "Enter media link",
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    style = asterType.titleLarge,
+                )
+                Text(
+                    "Supports YouTube, SoundCloud, Vimeo, and playlists.",
+                    Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp),
+                    style = asterType.bodySmall,
+                    color = palette.onSurfaceVariant,
+                )
+            } else Spacer(Modifier.height(12.dp))
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+            if (!editing) {
+                Surface(
+                    onClick = { editing = true },
+                    shape = shape,
+                    color = glass,
+                    border = glassEdge,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Link, null, Modifier.size(20.dp))
+                        Text(
+                            url.ifEmpty { "Paste a link here" },
+                            Modifier.weight(1f).padding(start = 8.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style =
+                                if (empty) asterType.bodyMedium
+                                else asterType.bodySmall.copy(fontFamily = mono),
+                            color = if (empty) palette.onSurfaceVariant else palette.onSurface,
+                        )
+                        if (empty)
+                            IconButton(::paste) {
+                                Icon(Icons.Outlined.ContentPaste, "Paste", Modifier.size(20.dp))
+                            }
+                        else
+                            IconButton({ model.input("") }) {
+                                Icon(Icons.Outlined.Close, "Clear link")
+                            }
+                    }
+                }
+            } else
+                TextField(
+                    url,
+                    model::input,
+                    Modifier.fillMaxWidth()
+                        .focusRequester(requester)
+                        .border(BorderStroke(2.dp, palette.primary), shape),
+                    singleLine = true,
+                    shape = shape,
+                    colors =
+                        TextFieldDefaults.colors(
+                            focusedContainerColor = glass,
+                            unfocusedContainerColor = glass,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                    textStyle = asterType.bodySmall.copy(fontFamily = mono),
+                    keyboardOptions =
+                        KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done,
+                        ),
+                    keyboardActions = KeyboardActions(onDone = { editing = false }),
+                    placeholder = { Text("Paste a link here", style = asterType.bodyMedium) },
+                    leadingIcon = { Icon(Icons.Outlined.Link, null, Modifier.size(20.dp)) },
+                    trailingIcon = {
+                        if (url.isEmpty())
+                            IconButton(::paste) {
+                                Icon(Icons.Outlined.ContentPaste, "Paste", Modifier.size(20.dp))
+                            }
+                        else
+                            IconButton({ model.input("") }) {
+                                Icon(Icons.Outlined.Close, "Clear link")
+                            }
+                    },
+                )
+            if (empty) {
+                Button(
+                    ::paste,
+                    Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 56.dp),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp),
+                ) {
+                    ActionLabel(Icons.Outlined.ContentPaste, "Paste from clipboard")
+                }
+                Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.Share,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = palette.onSurfaceVariant,
+                    )
+                    Text(
+                        "You can also share links directly to Aster.",
+                        Modifier.padding(start = 6.dp),
+                        style = asterType.bodySmall,
+                        color = palette.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            } else if (editing) {
+                Surface(
+                    onClick = ::paste,
+                    shape = CircleShape,
+                    color = glass,
+                    modifier = Modifier.padding(top = 16.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp))
+                        Text(
+                            "From clipboard",
+                            Modifier.weight(1f).padding(start = 10.dp),
+                            style = asterType.bodyMedium,
+                        )
+                        Text("Paste", style = asterType.labelLarge)
+                    }
+                }
+            }
+            if (fetching) {
+                if (prefs[reduceMotion] == true)
+                    HorizontalDivider(Modifier.padding(top = 10.dp), color = palette.primary)
+                else LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
+                Text(
+                    "Fetching media info…",
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    style = asterType.bodySmall,
+                )
+                if (!editing) {
+                    Spacer(Modifier.height(22.dp))
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(16 / 9f).background(glass, round),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.aster_star),
+                            null,
+                            Modifier.size(38.dp),
+                            tint = palette.onSurface.copy(alpha = .15f),
+                        )
+                    }
+                    listOf(.56f, 1f, .75f, 1f).forEachIndexed { i, width ->
+                        Spacer(
+                            Modifier.align(Alignment.Start)
+                                .padding(top = if (i % 3 == 0) 24.dp else 10.dp)
+                                .fillMaxWidth(width)
+                                .height(if (i == 3) 56.dp else 20.dp)
+                                .background(glass, CircleShape)
+                        )
+                    }
+                }
+            } else if (status.isNotEmpty()) {
+                Text(
+                    status,
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    color = palette.error,
+                    style = asterType.bodyMedium,
+                )
+                if (validUrl(url)) TextButton({ model.input(url) }) { Text("Retry") }
+            }
+            if (!editing) preview()
+        }
+    }
+}
+
+@Composable
+private fun PreviewCard(
+    media: Preview,
+    url: String,
+    mode: Mode,
+    choose: (Mode) -> Unit,
+    count: Int,
+    select: () -> Unit,
+    configure: () -> Unit,
+    download: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+        Box {
+            Artwork(media.thumbnail, Modifier.fillMaxWidth().aspectRatio(16 / 9f), 24)
+            if (media.duration > 0)
+                Text(
+                    duration(media.duration),
+                    Modifier.align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .background(Color.Black.copy(alpha = .72f), CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    color = Color.White,
+                    style = asterType.labelSmall,
+                )
+        }
+        Row(
+            Modifier.padding(top = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val host =
+                remember(url) { android.net.Uri.parse(url).host.orEmpty().removePrefix("www.") }
+            Text(
+                if (host == "youtu.be" || host == "youtube.com") "YouTube" else host,
+                Modifier.widthIn(max = 125.dp)
+                    .background(glass, CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                style = asterType.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(
+                        media.creator.takeIf { it.isNotBlank() },
+                        if (media.playlist) "${media.entries.size} items" else null,
+                    )
+                    .joinToString(" • "),
+                style = asterType.bodySmall,
+                color = palette.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            media.title,
+            Modifier.padding(top = 8.dp, bottom = 20.dp),
+            style = asterType.titleLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        ModeSelector(mode, choose)
+        Text(
+            "${mode.extension.uppercase()} · Best quality",
+            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 20.dp),
+            textAlign = TextAlign.Center,
+            style = asterType.bodySmall,
+            fontFamily = mono,
+            color = palette.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(download, Modifier.weight(1f).heightIn(min = 56.dp), enabled = count > 0) {
+                ActionLabel(
+                    Icons.Outlined.Download,
+                    if (media.playlist) "Download $count" else "Download",
+                )
+            }
+            FilledTonalIconButton(configure, Modifier.size(56.dp), enabled = count > 0) {
+                Icon(Icons.Outlined.Tune, "Configure download")
+            }
+        }
+        if (media.playlist)
+            TextButton(select, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Select items")
+            }
+    }
 }

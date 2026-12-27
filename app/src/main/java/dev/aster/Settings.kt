@@ -23,18 +23,20 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-private fun Section(title: String) {
-    HorizontalDivider(color = palette.outlineVariant.copy(alpha = .55f))
+private fun Section(title: String, content: @Composable () -> Unit) {
     Text(
         title,
         Modifier.padding(top = 18.dp, bottom = 6.dp),
         style = MaterialTheme.typography.labelLarge,
-        color = palette.primary,
+        color = palette.onSurfaceVariant,
     )
+    Surface(shape = round, color = glass, border = glassEdge) {
+        Column(Modifier.padding(horizontal = 14.dp)) { content() }
+    }
 }
 
 @Composable
-fun Settings(model: AsterModel, prefs: Preferences) {
+fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
     var dialog by rememberSaveable { mutableStateOf("") }
     val mode = if (prefs[defaultVideo] == true) Mode.Video else Mode.Music
     val pickerMusic = folderPicker(model) { model.set(musicFolder, it) }
@@ -51,125 +53,131 @@ fun Settings(model: AsterModel, prefs: Preferences) {
         val on = prefs[key] ?: default
         Setting(icon, title, detail, { model.set(key, !on) }) { Checkbox(on, null) }
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 108.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = if (mini) 200.dp else 108.dp)) {
         item {
             Header("Settings")
-            Section("Appearance")
-            Setting(
-                Icons.Outlined.Contrast,
-                "Theme",
-                prefs[theme] ?: "Follow system",
-                { dialog = "Theme" },
-            )
-            toggle(
-                black,
-                Icons.Outlined.DarkMode,
-                "AMOLED mode",
-                "Pure black surfaces in dark theme",
-            )
-            if (Build.VERSION.SDK_INT >= 31)
-                toggle(
-                    dynamicColors,
-                    Icons.Outlined.Palette,
-                    "Dynamic colors",
-                    "Material You wallpaper palette",
-                )
-            toggle(
-                reduceMotion,
-                Icons.Outlined.Animation,
-                "Reduce animations",
-                "Minimize transitions between screens",
-            )
-        }
-        item {
-            Section("Downloads")
-            Setting(
-                Icons.Outlined.Tune,
-                "Defaults",
-                "$mode • ${mode.extension.uppercase()} (Best available)",
-                { dialog = "Defaults" },
-            )
-            Setting(
-                Icons.Outlined.Folder,
-                "Download directories",
-                Mode.entries.joinToString(" • ") {
-                    folderLabel(prefs[it.folderKey()].orEmpty(), it)
-                },
-                { dialog = "Download directories" },
-            )
-            toggle(
-                askLocation,
-                Icons.Outlined.FolderOpen,
-                "Ask for save location",
-                "Confirm destination before each download",
-            )
-            toggle(
-                alerts,
-                Icons.Outlined.Notifications,
-                "Result notifications",
-                "Notify when a download finishes or fails",
-                true,
-            )
-        }
-        item {
-            Section("Playlist & Metadata")
-            toggle(
-                playlistFolders,
-                Icons.Outlined.CreateNewFolder,
-                "Create playlist subfolders",
-                "Number items in default storage folders",
-            )
-            toggle(
-                embedTags,
-                Icons.Outlined.Image,
-                "Embed thumbnails & metadata",
-                "Cover art, tags and available chapters",
-                true,
-            )
-        }
-        item {
-            Section("Network")
-            toggle(wifiOnly, Icons.Outlined.Wifi, "Wi-Fi only", "Pause transfers outside Wi-Fi")
-            Setting(
-                Icons.Outlined.Speed,
-                "Rate limits & retries",
-                "10 retries • 1 concurrent • " + if (rate > 0) "$rate KiB/s" else "Unlimited",
-                { dialog = "Rate limit" },
-            )
-        }
-        item {
-            Section("Storage")
-            Setting(
-                Icons.Outlined.CleaningServices,
-                "Clear cache",
-                "Remove cached artwork and keep partial downloads",
-                { dialog = "Clear cache" },
-            )
-            Setting(
-                Icons.Outlined.Inventory2,
-                "Clear download archive",
-                "Reset duplicate checks for music or video",
-                { dialog = "Clear download archive" },
-            )
-            CompositionLocalProvider(LocalContentColor provides palette.error) {
+            Section("Appearance") {
                 Setting(
-                    Icons.Outlined.DeleteSweep,
-                    "Clear download history",
-                    "Remove finished entries without deleting files",
-                    { dialog = "Clear download history" },
+                    Icons.Outlined.Contrast,
+                    "Theme",
+                    prefs[theme] ?: "Follow system",
+                    { dialog = "Theme" },
+                )
+                toggle(
+                    black,
+                    Icons.Outlined.DarkMode,
+                    "AMOLED mode",
+                    "Pure black surfaces in dark theme",
+                )
+                if (Build.VERSION.SDK_INT >= 31)
+                    toggle(
+                        dynamicColors,
+                        Icons.Outlined.Palette,
+                        "Dynamic colors",
+                        "Material You wallpaper palette",
+                    )
+                toggle(
+                    reduceMotion,
+                    Icons.Outlined.Animation,
+                    "Reduce animations",
+                    "Minimize transitions between screens",
                 )
             }
         }
         item {
-            Section("About")
-            val versions by model.versions.collectAsStateWithLifecycle()
-            Setting(Icons.Outlined.Info, "Aster " + BuildConfig.VERSION_NAME, versions)
-            Setting(
-                Icons.Outlined.Shield,
-                "Privacy & open-source licenses",
-                "No telemetry, analytics or background tracking",
-                { dialog = "Privacy & open-source licenses" },
-            )
+            Section("Downloads") {
+                Setting(
+                    Icons.Outlined.Tune,
+                    "Defaults",
+                    "$mode • ${mode.extension.uppercase()} (Best available)",
+                    { dialog = "Defaults" },
+                )
+                Setting(
+                    Icons.Outlined.Folder,
+                    "Download directories",
+                    Mode.entries.joinToString(" • ") {
+                        folderLabel(prefs[it.folderKey()].orEmpty(), it)
+                    },
+                    { dialog = "Download directories" },
+                )
+                toggle(
+                    askLocation,
+                    Icons.Outlined.FolderOpen,
+                    "Ask for save location",
+                    "Confirm destination before each download",
+                )
+                toggle(
+                    alerts,
+                    Icons.Outlined.Notifications,
+                    "Result notifications",
+                    "Notify when a download finishes or fails",
+                    true,
+                )
+            }
+        }
+        item {
+            Section("Playlist & Metadata") {
+                toggle(
+                    playlistFolders,
+                    Icons.Outlined.CreateNewFolder,
+                    "Create playlist subfolders",
+                    "Number items in default storage folders",
+                )
+                toggle(
+                    embedTags,
+                    Icons.Outlined.Image,
+                    "Embed thumbnails & metadata",
+                    "Cover art, tags and available chapters",
+                    true,
+                )
+            }
+        }
+        item {
+            Section("Network") {
+                toggle(wifiOnly, Icons.Outlined.Wifi, "Wi-Fi only", "Pause transfers outside Wi-Fi")
+                Setting(
+                    Icons.Outlined.Speed,
+                    "Rate limits & retries",
+                    "10 retries • 1 concurrent • " + if (rate > 0) "$rate KiB/s" else "Unlimited",
+                    { dialog = "Rate limit" },
+                )
+            }
+        }
+        item {
+            Section("Storage") {
+                Setting(
+                    Icons.Outlined.CleaningServices,
+                    "Clear cache",
+                    "Remove cached artwork and keep partial downloads",
+                    { dialog = "Clear cache" },
+                )
+                Setting(
+                    Icons.Outlined.Inventory2,
+                    "Clear download archive",
+                    "Reset duplicate checks for music or video",
+                    { dialog = "Clear download archive" },
+                )
+                CompositionLocalProvider(LocalContentColor provides palette.error) {
+                    Setting(
+                        Icons.Outlined.DeleteSweep,
+                        "Clear download history",
+                        "Remove finished entries without deleting files",
+                        { dialog = "Clear download history" },
+                    )
+                }
+            }
+        }
+        item {
+            Section("About") {
+                val versions by model.versions.collectAsStateWithLifecycle()
+                Setting(Icons.Outlined.Info, "Aster " + BuildConfig.VERSION_NAME, versions)
+                Setting(
+                    Icons.Outlined.Shield,
+                    "Privacy & open-source licenses",
+                    "No telemetry, analytics or background tracking",
+                    { dialog = "Privacy & open-source licenses" },
+                )
+            }
         }
     }
     if (dialog.isNotEmpty()) {
@@ -296,16 +304,28 @@ fun folderPicker(model: AsterModel, onPick: (String) -> Unit) =
 
 @Composable
 fun ModeSelector(mode: Mode, choose: (Mode) -> Unit) {
-    Surface(color = palette.surfaceContainerHigh, shape = CircleShape) {
+    Surface(
+        color = if (darkSurface) glass else palette.surfaceContainerHigh.copy(alpha = .78f),
+        border = glassEdge,
+        shape = CircleShape,
+    ) {
         Row(Modifier.fillMaxWidth().padding(4.dp)) {
             Mode.entries.forEach { m ->
                 val icon = if (m == Mode.Music) Icons.Outlined.MusicNote else Icons.Outlined.Movie
                 if (m == mode)
-                    Button({ choose(m) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Button(
+                        { choose(m) },
+                        Modifier.weight(1f).heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(4.dp),
+                    ) {
                         ActionLabel(icon, m.name)
                     }
                 else
-                    TextButton({ choose(m) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    TextButton(
+                        { choose(m) },
+                        Modifier.weight(1f).heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(4.dp),
+                    ) {
                         ActionLabel(icon, m.name)
                     }
             }

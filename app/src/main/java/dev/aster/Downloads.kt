@@ -105,38 +105,46 @@ fun Transfer(
 }
 
 @Composable
-fun Downloads(model: AsterModel) {
+fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false) {
     val list by model.queueStatus.collectAsStateWithLifecycle(QueueStatus())
     var deleting by remember { mutableStateOf<Task?>(null) }
-    var filter by rememberSaveable { mutableStateOf(DownloadFilter.All) }
+    var filter by
+        rememberSaveable(history) {
+            mutableStateOf(if (history) DownloadFilter.Completed else DownloadFilter.All)
+        }
     val context = LocalContext.current
     val active = list.running || list.queued
-    Header("Downloads") {
-        if (active)
-            IconButton(model::pauseAll) { Icon(Icons.Outlined.PauseCircleOutline, "Pause all") }
-        else if (list.paused)
-            IconButton(model::resumeAll) { Icon(Icons.Outlined.PlayCircleOutline, "Resume all") }
+    Header(if (history) "History" else "Downloads") {
+        if (!history) {
+            if (active)
+                IconButton(model::pauseAll) { Icon(Icons.Outlined.PauseCircleOutline, "Pause all") }
+            else if (list.paused)
+                IconButton(model::resumeAll) {
+                    Icon(Icons.Outlined.PlayCircleOutline, "Resume all")
+                }
+        }
     }
     key(filter) {
         val shown = remember(model, filter) { model.downloads(filter) }.collectAsLazyPagingItems()
         val states = shown.loadState
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 108.dp),
+            contentPadding = PaddingValues(bottom = if (mini) 200.dp else 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "filters", contentType = "filters") {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    DownloadFilter.entries.forEach { label ->
-                        Pill(if (label == filter) "✓  $label" else label.name, label == filter) {
-                            filter = label
+            if (!history)
+                item(key = "filters", contentType = "filters") {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        DownloadFilter.entries.forEach { label ->
+                            Pill(label.name, label == filter, strong = true) {
+                                filter = label
+                            }
                         }
                     }
                 }
-            }
-            if (list.queued && !list.running)
+            if (!history && list.queued && !list.running)
                 item(key = "resume", contentType = "resume") {
                     TextButton(model::start) { Text("Resume queue") }
                 }
