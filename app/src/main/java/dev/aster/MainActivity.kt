@@ -377,16 +377,36 @@ private fun ColumnScope.Home(
     fun submit(options: DownloadConfig) {
         if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         val source = media ?: return
-        model.enqueue(
-            source.entries.filterIndexed { i, _ -> i in selected },
-            options,
-            skip,
-            source.title.takeIf { source.playlist },
-        )
+        model.enqueue(source, selected, options, skip)
         configure = false
         showPlaylist(false)
     }
-    if (media != null && playlist) {
+    fun selectVideos() {
+        configure = false
+        showPlaylist(true)
+    }
+    if (media != null && playlist && media.summary) {
+        BackHandler { showPlaylist(false) }
+        var failed by remember(url) { mutableStateOf(false) }
+        LaunchedEffect(url, failed) {
+            if (!failed && !model.selectVideos(url)) failed = true
+        }
+        Header("Select videos") { TextButton({ showPlaylist(false) }) { Text("Back") } }
+        Text(
+            media.title,
+            style = asterType.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(16.dp))
+        if (failed) {
+            Text("Could not load the video list.")
+            TextButton({ failed = false }) { Text("Retry") }
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Loading videos…", Modifier.padding(top = 12.dp))
+        }
+    } else if (media != null && playlist) {
         Playlist(
             model,
             media,
@@ -407,7 +427,7 @@ private fun ColumnScope.Home(
                     mode,
                     { mode = it },
                     selected.size,
-                    { showPlaylist(true) },
+                    ::selectVideos,
                     { configure = true },
                 ) {
                     if (prefs[askLocation] == true) configure = true
@@ -435,6 +455,7 @@ private fun ColumnScope.Home(
             selected.size,
             { configure = false },
             ::submit,
+            ::selectVideos,
         )
 }
 
@@ -718,7 +739,7 @@ private fun PreviewCard(
             Text(
                 listOfNotNull(
                         media.creator.takeIf { it.isNotBlank() },
-                        if (media.playlist) "${media.entries.size} items" else null,
+                        if (media.playlist) media.itemLabel else null,
                     )
                     .joinToString(" • "),
                 style = asterType.bodySmall,
@@ -744,19 +765,28 @@ private fun PreviewCard(
             color = palette.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(download, Modifier.weight(1f).heightIn(min = 56.dp), enabled = count > 0) {
+            Button(
+                download,
+                Modifier.weight(1f).heightIn(min = 56.dp),
+                enabled = media.summary || count > 0,
+            ) {
                 ActionLabel(
                     Icons.Outlined.Download,
-                    if (media.playlist) "Download $count" else "Download",
+                    if (media.summary) "Download all"
+                    else if (media.playlist) "Download $count" else "Download",
                 )
             }
-            FilledTonalIconButton(configure, Modifier.size(56.dp), enabled = count > 0) {
+            FilledTonalIconButton(
+                configure,
+                Modifier.size(56.dp),
+                enabled = media.summary || count > 0,
+            ) {
                 Icon(Icons.Outlined.Tune, "Configure download")
             }
         }
         if (media.playlist)
             TextButton(select, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Select items")
+                Text("Select videos")
             }
     }
 }

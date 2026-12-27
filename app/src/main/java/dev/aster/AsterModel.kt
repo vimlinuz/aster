@@ -101,41 +101,98 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     fun resumePending() {
         viewModelScope.launch {
             app.recovered.await()
-            if (queue.next() != null) start()
+            if (queue.next() != null || queue.nextPlaylist() != null) start()
         }
     }
 
-    fun enqueue(entries: List<Entry>, options: DownloadConfig, skip: Boolean, playlist: String?) {
+    val playlistStats =
+        queue.stats().map { rows -> rows.associateBy { it.batch } }.distinctUntilChanged()
+
+    fun children(id: Long) = Pager(downloadWindow) { queue.children(id) }.flow
+
+    fun controlPlaylist(parent: Task, action: Stage) {
+        viewModelScope.launch {
+            when (action) {
+                Stage.Paused -> queue.pauseBatch(parent.batch)
+                Stage.Cancelled -> queue.cancelBatch(parent.batch)
+                Stage.Queued,
+                Stage.Failed -> {
+                    queue.restartBatch(
+                        parent.batch,
+                        if (action == Stage.Failed) Stage.Failed else Stage.Paused,
+                    )
+                    start()
+                }
+                else -> error("Unsupported playlist action")
+            }
+        }
+    }
+
+    suspend fun selectVideos(link: String): Boolean = coroutineScope {
+        val tag = "select-${UUID.randomUUID()}"
+        val work =
+            async(Dispatchers.IO) {
+                runCatching { app.engine.preview(link, true, tag) }.getOrNull()
+            }
+        try {
+            val result = work.await() ?: return@coroutineScope false
+            if (url.value != link) return@coroutineScope false
+            preview.value = result
+            true
+        } finally {
+            if (!work.isCompleted)
+                withContext(NonCancellable + Dispatchers.IO) {
+                    com.yausername.youtubedl_android.YoutubeDL.destroyProcessById(tag)
+                }
+        }
+    }
+
+    fun enqueue(media: Preview, selected: Set<Int>, options: DownloadConfig, skip: Boolean) {
         val mode = options.mode
         val dest = options.folder
         val group =
-            playlist
-                ?.takeIf { prefs.value[playlistFolders] == true && dest.isEmpty() }
+            media.title
+                .takeIf { media.playlist && prefs.value[playlistFolders] == true && dest.isEmpty() }
                 ?.let { safeName(it).trim('.').ifBlank { "Playlist" } }
-        val batch = UUID.randomUUID().toString()
-        viewModelScope.launch {
-            queue.insert(
-                entries.mapIndexed { index, it ->
-                    Task(
-                        url = it.url,
-                        title =
-                            if (playlist == null) options.filename.ifBlank { it.title }
-                            else if (group != null) "%03d %s".format(index + 1, it.title)
-                            else it.title,
-                        originalAudio = options.format == "original",
-                        artwork = it.thumbnail,
-                        format = options.format,
-                        quality = options.quality,
-                        embed = options.embed,
-                        subfolder = group,
-                        repeat = !skip,
-                        key = it.key,
-                        mode = mode,
-                        destination = dest,
-                        batch = batch,
-                    )
-                }
+        val template =
+            Task(
+                url = url.value,
+                title = media.title,
+                key = "",
+                mode = mode,
+                destination = dest,
+                batch = UUID.randomUUID().toString(),
+                originalAudio = options.format == "original",
+                artwork = media.thumbnail,
+                format = options.format,
+                quality = options.quality,
+                embed = options.embed,
+                subfolder = group,
+                repeat = !skip,
             )
+        viewModelScope.launch {
+            if (media.playlist) {
+                val entries = media.entries.filterIndexed { i, _ -> i in selected }
+                if (entries.isEmpty() && !media.summary) return@launch
+                queue.addPlaylist(
+                    template.copy(
+                        cursor = entries.size,
+                        stage = if (media.summary) Stage.Queued else Stage.Listed,
+                    ),
+                    entries,
+                )
+            } else {
+                val entry = media.entries.single()
+                queue.insert(
+                    listOf(
+                        template.copy(
+                            url = entry.url,
+                            key = entry.key,
+                            title = options.filename.ifBlank { entry.title },
+                        )
+                    )
+                )
+            }
             page.value = 1
             if (!options.queued) start()
         }
@@ -157,6 +214,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                                 percent = -1,
                                 detail = "",
                                 batch = UUID.randomUUID().toString(),
+                                parentId = null,
                             )
                         )
                     )
@@ -186,6 +244,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                     app.directory(row.id).deleteRecursively()
                     if (deleteFile) queue.forget(row.archive())
                     queue.remove(row)
+                    if (row.parentId != null) queue.clearEmptyGroups()
                     true
                 }
             if (!ok) message("Cannot delete file. Check access in your file manager.")

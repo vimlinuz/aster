@@ -105,6 +105,8 @@ abstract class Queue {
     @Query("SELECT * FROM Task WHERE stage='Completed' ORDER BY id")
     abstract fun historyPages(): PagingSource<Int, Task>
 
+    @Query("SELECT * FROM Task WHERE id=:id") abstract fun observeTask(id: Long): Flow<Task?>
+
     @Query("SELECT * FROM Task WHERE parentId=:id ORDER BY id")
     abstract fun children(id: Long): PagingSource<Int, Task>
 

@@ -39,7 +39,7 @@ private fun MediaHeading(media: Preview) {
                 Text(
                     listOfNotNull(
                             media.creator.takeIf { it.isNotBlank() },
-                            if (media.playlist) "${media.entries.size} items"
+                            if (media.playlist) media.itemLabel
                             else if (media.duration > 0) duration(media.duration) else null,
                         )
                         .joinToString(" · "),
@@ -71,6 +71,7 @@ fun Configuration(
     count: Int,
     dismiss: () -> Unit,
     submit: (DownloadConfig) -> Unit,
+    selectVideos: () -> Unit,
 ) {
     val prefs by model.prefs.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(if (video) Mode.Video else Mode.Music) }
@@ -131,6 +132,7 @@ fun Configuration(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 MediaHeading(media)
+                if (media.summary) TextButton(selectVideos) { Text("Select videos") }
                 ModeSelector(mode) { mode = it }
                 Text("Output format", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -237,7 +239,8 @@ fun Configuration(
                     Text(
                         format.uppercase() +
                             " · " +
-                            if (media.playlist) "$count items"
+                            if (media.summary) media.itemLabel
+                            else if (media.playlist) "$count items"
                             else if (format == "original") "Audio" else qualityLabel(quality),
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall,
@@ -253,7 +256,8 @@ fun Configuration(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                     ) {
                         Text(
-                            if (media.playlist) "Download $count"
+                            if (media.summary) "Download all"
+                            else if (media.playlist) "Download $count"
                             else if (format == "original") "Download"
                             else "Download ${format.uppercase()}",
                             style = MaterialTheme.typography.labelMedium,
