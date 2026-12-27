@@ -8,6 +8,5 @@ local.properties
 *.jks
 *.keystore
 /stitch_aster_android_media_downloader.zip
-/.agents/skills/find-skills/
+/.agents/skills/
 /skills-lock.json
-/.agents/skills/git-commit/
