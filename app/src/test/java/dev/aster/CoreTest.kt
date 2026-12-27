@@ -1,51 +1,93 @@
 package dev.aster
 
-import org.junit.Assert.*
-import org.junit.Test
 import java.io.IOException
 import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Test
 
 class CoreTest {
-    @Test fun music() {
-        assertEquals(listOf("-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0"),
-            DownloadOptions.arguments(Mode.Music, 0).drop(DownloadOptions.shared.size))
+    @Test
+    fun music() {
+        assertEquals(
+            listOf("-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0"),
+            DownloadOptions.arguments(Mode.Music, 0).drop(DownloadOptions.shared.size),
+        )
     }
 
-    @Test fun video() {
-        assertEquals(listOf("-f", "bestvideo*+bestaudio/best", "--merge-output-format", "mp4",
-            "--remux-video", "mp4", "--limit-rate", "512K"),
-            DownloadOptions.arguments(Mode.Video, 512).drop(DownloadOptions.shared.size))
+    @Test
+    fun video() {
+        assertEquals(
+            listOf(
+                "-f",
+                "bestvideo*+bestaudio/best",
+                "--merge-output-format",
+                "mp4",
+                "--remux-video",
+                "mp4",
+                "--limit-rate",
+                "512K",
+            ),
+            DownloadOptions.arguments(Mode.Video, 512).drop(DownloadOptions.shared.size),
+        )
     }
 
-    @Test fun shared() {
+    @Test
+    fun shared() {
         for (mode in Mode.entries) {
             val args = DownloadOptions.arguments(mode, 0)
-            assertTrue(args.containsAll(listOf("--continue", "--part", "--no-overwrites", "--yes-playlist",
-                "--embed-metadata", "--embed-thumbnail", "--abort-on-unavailable-fragments")))
-            assertEquals(listOf("http:exp=5:60", "fragment:exp=2:30"),
-                args.windowed(2).filter { it.first() == "--retry-sleep" }.map { it.last() })
+            assertTrue(
+                args.containsAll(
+                    listOf(
+                        "--continue",
+                        "--part",
+                        "--no-overwrites",
+                        "--yes-playlist",
+                        "--embed-metadata",
+                        "--embed-thumbnail",
+                        "--abort-on-unavailable-fragments",
+                    )
+                )
+            )
+            assertEquals(
+                listOf("http:exp=5:60", "fragment:exp=2:30"),
+                args.windowed(2).filter { it.first() == "--retry-sleep" }.map { it.last() },
+            )
         }
     }
 
-    @Test fun urls() {
+    @Test
+    fun urls() {
         assertTrue(validUrl("https://example.org/watch?v=1&list=2"))
-        listOf("file:///tmp/a", "--exec", "https://a b", "https://user:pass@host", "javascript:alert(1)",
-            "http://", "https://host\n--exec").forEach { assertFalse(validUrl(it)) }
+        listOf(
+                "file:///tmp/a",
+                "--exec",
+                "https://a b",
+                "https://user:pass@host",
+                "javascript:alert(1)",
+                "http://",
+                "https://host\n--exec",
+            )
+            .forEach { assertFalse(validUrl(it)) }
     }
 
-    @Test fun extractorIdentity() {
+    @Test
+    fun extractorIdentity() {
         assertEquals(archiveKey("YouTube", "1", "a"), archiveKey("youtube", "1", "b"))
-        assertNotEquals(archiveKey("Generic", "track", "https://a/track"),
-            archiveKey("Generic", "track", "https://b/track"))
+        assertNotEquals(
+            archiveKey("Generic", "track", "https://a/track"),
+            archiveKey("Generic", "track", "https://b/track"),
+        )
     }
 
-    @Test fun names() {
+    @Test
+    fun names() {
         assertEquals("Aster", safeName("..."))
         assertFalse(safeName("../test\\a\u0000").contains(Regex("""[/\\\p{C}]""")))
         assertEquals(60, safeName("a".repeat(200)).length)
     }
 
-    @Test fun failedPublicationProtectsExistingFile() {
+    @Test
+    fun failedPublicationProtectsExistingFile() {
         val dir = Files.createTempDirectory("aster").toFile()
         try {
             val old = dir.resolve("track.mp3").apply { writeText("original") }
@@ -58,12 +100,17 @@ class CoreTest {
             }
             assertFalse(fresh.exists())
             assertEquals("original", old.readText())
-        } finally { dir.deleteRecursively() }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
-    @Test fun progress() {
-        assertEquals(Progress(Stage.Downloading, 46, "2.32MiB/s · ETA 00:05"),
-            parseProgress("[download]  46.1% of 12MiB at  2.32MiB/s ETA 00:05"))
+    @Test
+    fun progress() {
+        assertEquals(
+            Progress(Stage.Downloading, 46, "2.32MiB/s · ETA 00:05"),
+            parseProgress("[download]  46.1% of 12MiB at  2.32MiB/s ETA 00:05"),
+        )
         assertEquals(Stage.Processing, parseProgress("[Merger] Merging")?.stage)
         assertNull(parseProgress("https://example.org/private"))
     }

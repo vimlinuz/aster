@@ -12,15 +12,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class, manifest = Config.NONE)
 class QueueTest {
-    private fun open() = Room.databaseBuilder(RuntimeEnvironment.getApplication(),
-        AsterDatabase::class.java, "test.db").allowMainThreadQueries().build()
+    private fun open() =
+        Room.databaseBuilder(
+                RuntimeEnvironment.getApplication(),
+                AsterDatabase::class.java,
+                "test.db",
+            )
+            .allowMainThreadQueries()
+            .build()
 
     private val row = Task(1, "https://example.org/a", "A", "site:a", Mode.Music, "", "playlist")
 
-    @Test fun persistsAndContinues() = runBlocking {
+    @Test
+    fun persistsAndContinues() = runBlocking {
         val db = open()
-        db.queue().insert(listOf(row.copy(stage = Stage.Downloading), row.copy(id = 2, key = "site:b"),
-            row.copy(id = 3, stage = Stage.Paused)))
+        db.queue()
+            .insert(
+                listOf(
+                    row.copy(stage = Stage.Downloading),
+                    row.copy(id = 2, key = "site:b"),
+                    row.copy(id = 3, stage = Stage.Paused),
+                )
+            )
         db.close()
         val reopened = open()
         val queue = reopened.queue()
@@ -35,7 +48,8 @@ class QueueTest {
         reopened.close()
     }
 
-    @Test fun archivesSurviveHistoryRemoval() = runBlocking {
+    @Test
+    fun archivesSurviveHistoryRemoval() = runBlocking {
         val db = open()
         val queue = db.queue()
         queue.insert(listOf(row))
