@@ -2,8 +2,10 @@ package dev.aster
 
 import android.graphics.*
 import android.os.Looper
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
 import java.time.Duration
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.*
@@ -14,23 +16,54 @@ import org.robolectric.annotation.*
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenTest {
     @Test
-    fun rendersPages() {
+    fun switchesTabsAndRendersPages() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val model = ViewModelProvider(activity)[AsterModel::class.java]
-        model.set(reduceMotion, true)
         val root = activity.window.decorView
-        val pages = mutableListOf<Bitmap>()
         val looper = Shadows.shadowOf(Looper.getMainLooper())
-        fun capture() {
-            looper.idleFor(Duration.ofMillis(500))
+        fun settled(): Bitmap {
+            looper.idleFor(Duration.ofMillis(600))
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
+            return bitmap
+        }
+        val home = settled()
+        model.page.value = 3
+        val settings = settled()
+        org.junit.Assert.assertFalse(home.sameAs(settings))
+        for (target in listOf(1, 2, 0, 3)) {
+            model.page.value = target
+            looper.idleFor(Duration.ofMillis(60))
+        }
+        org.junit.Assert.assertTrue(settings.sameAs(settled()))
+        model.page.value = 0
+        org.junit.Assert.assertTrue(home.sameAs(settled()))
+        // Repeat with reduced motion in the same activity so both paths use the same window.
+        val pages = mutableListOf<Bitmap>()
+        fun applyTheme(name: String) {
+            runBlocking {
+                model.app.preferences.edit {
+                    it[reduceMotion] = true
+                    it[theme] = name
+                }
+            }
+            // DataStore runs on IO, independent of Robolectric's virtual clock.
+            val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+            while (model.prefs.value[theme] != name) {
+                check(System.nanoTime() < deadline) { "Theme was not applied: $name" }
+                looper.idle()
+                Thread.yield()
+            }
+        }
+        fun capture() {
+            val bitmap = settled()
             org.junit.Assert.assertFalse(pages.any { it.sameAs(bitmap) })
             pages.add(bitmap)
         }
+        applyTheme("Light")
         capture()
-        model.set(theme, "Dark")
+        applyTheme("Dark")
         capture()
         val url = "https://example.org/clip"
         model.url.value = url
