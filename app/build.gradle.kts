@@ -78,7 +78,24 @@ android {
     packaging.jniLibs.useLegacyPackaging = true
 }
 
+// Resolve the API 34 runtime through Gradle so test workers need no network access.
+val robolectricSdk by configurations.creating
+val prepareRobolectricSdk by
+    tasks.registering(Sync::class) {
+        from(robolectricSdk)
+        into(layout.buildDirectory.dir("robolectric-sdk"))
+    }
+
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareRobolectricSdk)
+    systemProperty(
+        "robolectric.dependency.dir",
+        layout.buildDirectory.dir("robolectric-sdk").get().asFile,
+    )
+}
+
 dependencies {
+    robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7@jar")
     implementation(platform("androidx.compose:compose-bom:2026.05.00"))
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.compose.material3:material3")
