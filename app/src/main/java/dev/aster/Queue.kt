@@ -4,7 +4,7 @@ import androidx.paging.PagingSource
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
-@Entity(indices = [Index("stage"), Index("batch")])
+@Entity(indices = [Index("stage"), Index("batch"), Index("parentId")])
 data class Task(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val url: String,
@@ -24,6 +24,9 @@ data class Task(
     val quality: Int? = null,
     val embed: Boolean? = null,
     val subfolder: String? = null,
+    // A non-null cursor identifies a playlist header, never a downloadable file.
+    val cursor: Int? = null,
+    val parentId: Long? = null,
 )
 
 @Entity(primaryKeys = ["key", "mode", "destination"])
@@ -50,11 +53,31 @@ data class QueueStatus(
 }
 
 private const val RUNNING = "('Extracting','Waiting','Downloading','Processing','Publishing')"
-// Each group can be read in row id order without sorting the full history.
-private const val PENDING =
-    "SELECT * FROM (SELECT * FROM Task WHERE stage IN " +
-        RUNNING +
-        " ORDER BY id) UNION ALL SELECT * FROM (SELECT * FROM Task WHERE stage='Queued' ORDER BY id) UNION ALL "
+
+data class PlaylistStats(
+    val batch: String,
+    val total: Int,
+    val done: Int,
+    val failed: Int,
+    val pending: Int,
+    val paused: Int,
+    val skipped: Int,
+    val cancelled: Int,
+)
+
+private const val GROUPS =
+    """
+WITH visible AS (
+ SELECT t.id,t.parentId,t.stage, CASE
+ WHEN stage IN ('Extracting','Waiting','Downloading','Processing','Publishing','Discovering') THEN 0
+ WHEN stage='Queued' THEN 1 WHEN stage='Paused' THEN 2 ELSE 3 END AS priority
+ FROM Task t
+), ranked AS (
+ SELECT COALESCE(parentId,id) AS root, MIN(priority) AS urgency, MAX(stage='Failed') AS failed
+ FROM visible GROUP BY COALESCE(parentId,id)
+)
+SELECT t.* FROM ranked r JOIN Task t ON t.id=r.root
+"""
 
 @Dao
 abstract class Queue {
@@ -65,35 +88,79 @@ abstract class Queue {
         "WITH current AS (SELECT id,batch FROM Task WHERE stage IN " +
             RUNNING +
             """ ORDER BY id LIMIT 1)
-        SELECT EXISTS(SELECT 1 FROM current) AS running,
+        SELECT EXISTS(SELECT 1 FROM current) OR EXISTS(SELECT 1 FROM Task WHERE stage='Discovering') AS running,
           EXISTS(SELECT 1 FROM Task WHERE stage='Queued') AS queued,
           EXISTS(SELECT 1 FROM Task WHERE stage='Paused') AS paused,
-          (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch WHERE t.id<=c.id) AS position,
-          (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch) AS total"""
+          (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch AND t.cursor IS NULL WHERE t.id<=c.id) AS position,
+          (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch AND t.cursor IS NULL) AS total"""
     )
     abstract fun observeStatus(): Flow<QueueStatus>
 
     @Query(
-        PENDING +
-            "SELECT * FROM (SELECT * FROM Task WHERE stage NOT IN " +
-            RUNNING +
-            " AND stage!='Queued' ORDER BY id)"
+        GROUPS +
+            " WHERE (:active=0 OR r.urgency<3) AND (:failed=0 OR r.failed=1) ORDER BY MIN(r.urgency,2),t.id"
     )
-    protected abstract fun allPages(): PagingSource<Int, Task>
+    abstract fun groups(active: Boolean, failed: Boolean): PagingSource<Int, Task>
 
-    @Query(PENDING + "SELECT * FROM (SELECT * FROM Task WHERE stage='Paused' ORDER BY id)")
-    protected abstract fun activePages(): PagingSource<Int, Task>
+    @Query("SELECT * FROM Task WHERE stage='Completed' ORDER BY id")
+    abstract fun historyPages(): PagingSource<Int, Task>
 
-    @Query("SELECT * FROM Task WHERE stage=:stage ORDER BY id")
-    protected abstract fun historyPages(stage: Stage): PagingSource<Int, Task>
+    @Query("SELECT * FROM Task WHERE parentId=:id ORDER BY id")
+    abstract fun children(id: Long): PagingSource<Int, Task>
+
+    @Query(
+        """SELECT batch, COUNT(*) AS total, SUM(stage='Completed') AS done,
+        SUM(stage='Failed') AS failed, SUM(stage IN ('Queued','Extracting','Waiting','Downloading','Processing','Publishing')) AS pending,
+        SUM(stage='Paused') AS paused, SUM(stage='Skipped') AS skipped, SUM(stage='Cancelled') AS cancelled
+        FROM Task WHERE parentId IS NOT NULL GROUP BY batch"""
+    )
+    abstract fun stats(): Flow<List<PlaylistStats>>
 
     fun pages(filter: DownloadFilter) =
-        when (filter) {
-            DownloadFilter.All -> allPages()
-            DownloadFilter.Active -> activePages()
-            DownloadFilter.Completed -> historyPages(Stage.Completed)
-            DownloadFilter.Failed -> historyPages(Stage.Failed)
-        }
+        if (filter == DownloadFilter.Completed) historyPages()
+        else groups(filter == DownloadFilter.Active, filter == DownloadFilter.Failed)
+
+    @Query("SELECT * FROM Task WHERE cursor IS NOT NULL AND stage='Queued' ORDER BY id LIMIT 1")
+    abstract suspend fun nextPlaylist(): Task?
+
+    @Query(
+        "UPDATE Task SET stage=:stage,detail=:detail WHERE id=:id AND cursor IS NOT NULL AND stage=:expected"
+    )
+    abstract suspend fun mark(id: Long, expected: Stage, stage: Stage, detail: String = ""): Int
+
+    @Query(
+        "UPDATE Task SET cursor=cursor+:size WHERE id=:id AND cursor=:offset AND stage='Discovering'"
+    )
+    protected abstract suspend fun advance(id: Long, offset: Int, size: Int): Int
+
+    @Transaction
+    open suspend fun append(parent: Task, offset: Int, entries: List<Entry>): Boolean {
+        if (advance(parent.id, offset, entries.size) != 1) return false
+        insert(entries.mapIndexed { index, entry -> parent.child(entry, offset + index) })
+        return true
+    }
+
+    @Query(
+        "UPDATE Task SET stage=:stage,detail='' WHERE batch=:batch AND stage IN ('Queued','Discovering','Extracting','Waiting','Downloading','Processing')"
+    )
+    abstract suspend fun pauseBatch(batch: String, stage: Stage = Stage.Paused)
+
+    @Query("UPDATE Task SET stage='Queued',detail='',percent=-1 WHERE batch=:batch AND stage=:from")
+    abstract suspend fun restartBatch(batch: String, from: Stage)
+
+    @Query(
+        "UPDATE Task SET stage='Cancelled',detail='' WHERE batch=:batch AND stage IN ('Queued','Paused','Discovering','Extracting','Waiting','Downloading','Processing','Failed')"
+    )
+    abstract suspend fun cancelBatch(batch: String)
+
+    @Insert protected abstract suspend fun insertParent(task: Task): Long
+
+    @Transaction
+    open suspend fun addPlaylist(parent: Task, entries: List<Entry>) {
+        val id = insertParent(parent)
+        if (entries.isNotEmpty())
+            insert(entries.mapIndexed { i, e -> parent.copy(id = id).child(e, i) })
+    }
 
     @Query(
         "UPDATE Task SET stage=:stage, detail=:detail, percent=:percent WHERE id=:id AND stage IN ('Queued','Extracting','Waiting','Downloading','Processing')"
@@ -105,11 +172,22 @@ abstract class Queue {
         percent: Int = -1,
     ): Int
 
-    @Query("DELETE FROM Task WHERE stage IN ('Completed','Skipped','Cancelled')")
-    abstract suspend fun clearHistory()
+    @Query("DELETE FROM Task WHERE cursor IS NULL AND stage IN ('Completed','Skipped','Cancelled')")
+    protected abstract suspend fun clearFiles()
 
     @Query(
-        "UPDATE Task SET stage='Paused' WHERE stage IN ('Queued','Extracting','Waiting','Downloading','Processing')"
+        "DELETE FROM Task WHERE cursor IS NOT NULL AND stage IN ('Listed','Cancelled') AND NOT EXISTS(SELECT 1 FROM Task c WHERE c.parentId=Task.id)"
+    )
+    abstract suspend fun clearEmptyGroups()
+
+    @Transaction
+    open suspend fun clearHistory() {
+        clearFiles()
+        clearEmptyGroups()
+    }
+
+    @Query(
+        "UPDATE Task SET stage='Paused' WHERE stage IN ('Queued','Discovering','Extracting','Waiting','Downloading','Processing')"
     )
     abstract suspend fun pauseAll()
 
@@ -120,7 +198,7 @@ abstract class Queue {
 
     @Query("SELECT * FROM Task WHERE id=:id") abstract suspend fun get(id: Long): Task?
 
-    @Query("SELECT * FROM Task WHERE stage='Queued' ORDER BY id LIMIT 1")
+    @Query("SELECT * FROM Task WHERE cursor IS NULL AND stage='Queued' ORDER BY id LIMIT 1")
     abstract suspend fun next(): Task?
 
     @Query(
@@ -144,7 +222,7 @@ abstract class Queue {
     @Delete abstract suspend fun remove(task: Task)
 
     @Query(
-        "UPDATE Task SET stage='Queued', detail='', percent=-1 WHERE stage IN ('Extracting','Waiting','Downloading','Processing','Publishing')"
+        "UPDATE Task SET stage='Queued', detail='', percent=-1 WHERE stage IN ('Discovering','Extracting','Waiting','Downloading','Processing','Publishing')"
     )
     abstract suspend fun recover()
 
@@ -155,7 +233,7 @@ abstract class Queue {
     }
 }
 
-@Database(entities = [Task::class, Archive::class], version = 3, exportSchema = false)
+@Database(entities = [Task::class, Archive::class], version = 4, exportSchema = false)
 abstract class AsterDatabase : RoomDatabase() {
     abstract fun queue(): Queue
 }
@@ -195,3 +273,25 @@ val Task.mime
             "webm" -> if (mode == Mode.Music) "audio/webm" else "video/webm"
             else -> mode.mime
         }
+
+val playlistQueue =
+    object : androidx.room.migration.Migration(3, 4) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE Task ADD COLUMN cursor INTEGER")
+            db.execSQL("ALTER TABLE Task ADD COLUMN parentId INTEGER")
+            db.execSQL("CREATE INDEX index_Task_parentId ON Task(parentId)")
+        }
+    }
+
+fun Task.child(entry: Entry, index: Int) =
+    copy(
+        id = 0,
+        parentId = id,
+        cursor = null,
+        stage = Stage.Queued,
+        url = entry.url,
+        key = entry.key,
+        artwork = entry.thumbnail,
+        detail = "",
+        title = if (subfolder == null) entry.title else "%03d %s".format(index + 1, entry.title),
+    )

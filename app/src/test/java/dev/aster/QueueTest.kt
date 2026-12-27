@@ -84,7 +84,7 @@ class QueueTest {
         }
         val db =
             Room.databaseBuilder(context, AsterDatabase::class.java, "legacy.db")
-                .addMigrations(upgradeQueue, indexQueue)
+                .addMigrations(upgradeQueue, indexQueue, playlistQueue)
                 .allowMainThreadQueries()
                 .build()
         val queue = db.queue()
@@ -181,5 +181,42 @@ class QueueTest {
             collect.cancelAndJoin()
             db.close()
         }
+    }
+
+    @Test
+    fun discoverySurvivesRestartAndRejectsStaleWrites() = runBlocking {
+        val db = open()
+        val q = db.queue()
+        q.addPlaylist(row.copy(cursor = 0, subfolder = "Mix"), emptyList())
+        val parent = requireNotNull(q.nextPlaylist())
+        assertNull(q.next())
+        val first = Entry("Song", "https://example.org/song", "site:song")
+        q.mark(parent.id, Stage.Queued, Stage.Discovering)
+        assertTrue(q.append(parent, 0, listOf(first)))
+        assertFalse(q.append(parent, 0, listOf(first)))
+        val song = requireNotNull(q.next())
+        assertEquals("001 Song", song.title)
+        assertEquals(parent.id, song.parentId)
+        q.complete(song, "content://song")
+        assertNull(q.next())
+        assertTrue(q.observeStatus().first().running)
+        q.recover()
+        assertEquals(1, q.nextPlaylist()?.cursor)
+        q.mark(parent.id, Stage.Queued, Stage.Discovering)
+        q.pauseBatch(parent.batch)
+        assertFalse(q.append(parent, 1, listOf(first)))
+        q.restartBatch(parent.batch, Stage.Paused)
+        q.mark(parent.id, Stage.Queued, Stage.Discovering)
+        assertTrue(q.append(parent, 1, listOf(first.copy(title = "Two"))))
+        val page = q.pages(DownloadFilter.All).load(PagingSource.LoadParams.Refresh(null, 48, true))
+        assertEquals(parent.id, (page as PagingSource.LoadResult.Page).data.single().id)
+        q.cancelBatch(parent.batch)
+        assertNull(q.next())
+        assertFalse(q.append(parent, 2, listOf(first)))
+        assertEquals(1, q.stats().first().single().done)
+        assertEquals(1, q.stats().first().single().cancelled)
+        q.clearHistory()
+        assertNull(q.get(parent.id))
+        db.close()
     }
 }

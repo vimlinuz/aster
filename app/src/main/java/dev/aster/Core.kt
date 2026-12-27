@@ -18,7 +18,9 @@ enum class Stage {
     Paused,
     Completed,
     Failed,
-    Cancelled;
+    Cancelled,
+    Discovering,
+    Listed;
 
     val active
         get() = this in Extracting..Publishing
