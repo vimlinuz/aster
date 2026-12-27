@@ -171,12 +171,11 @@ fun Header(title: String, brand: Boolean = false, actions: @Composable () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (brand) {
-            Surface(shape = CircleShape, color = glass, border = glassEdge) {
-                Icon(
-                    androidx.compose.ui.res.painterResource(R.drawable.aster_star),
+            Surface(shape = CircleShape, color = Color(0xFF1B1E2B), border = glassEdge) {
+                Image(
+                    androidx.compose.ui.res.painterResource(R.drawable.aster_logo),
                     null,
-                    Modifier.padding(8.dp).size(20.dp),
-                    tint = palette.primary,
+                    Modifier.padding(5.dp).size(26.dp),
                 )
             }
             Spacer(Modifier.width(12.dp))

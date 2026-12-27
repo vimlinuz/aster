@@ -531,7 +531,7 @@ private fun LinkScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painterResource(R.drawable.aster_star),
+                            painterResource(R.drawable.aster_mark),
                             null,
                             Modifier.size(38.dp),
                             tint = palette.onSurface.copy(alpha = .15f),
