@@ -10,6 +10,9 @@ import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -22,13 +25,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -108,9 +115,27 @@ internal fun Screens(model: AsterModel) {
                 var playlist by rememberSaveable(page) { mutableStateOf(false) }
                 val active by model.activeTask.collectAsStateWithLifecycle(null)
                 val mini = active.takeIf { page != 1 && !playlist && !WindowInsets.isImeVisible }
-                Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(horizontal = 20.dp)) {
-                    key(page) {
-                        when (page) {
+                val instant = prefs[reduceMotion] == true
+                AnimatedContent(
+                    targetState = page,
+                    modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(),
+                    transitionSpec = {
+                        if (instant) EnterTransition.None togetherWith ExitTransition.None
+                        else {
+                            val direction = if (targetState > initialState) 1 else -1
+                            val enter =
+                                slideInHorizontally(tween(TabMillis)) { direction * it / 8 } +
+                                    fadeIn(tween(155, 55))
+                            val exit =
+                                slideOutHorizontally(tween(150)) { -direction * it / 12 } +
+                                    fadeOut(tween(105))
+                            enter togetherWith exit
+                        }
+                    },
+                    label = "Tab content",
+                ) { destination ->
+                    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                        when (destination) {
                             0 ->
                                 Home(model, prefs[defaultVideo] == true, playlist, mini != null) {
                                     playlist = it
@@ -132,7 +157,7 @@ internal fun Screens(model: AsterModel) {
                     Dock(
                         page,
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
-                        prefs[reduceMotion] == true,
+                        instant,
                     ) {
                         model.page.value = it
                     }
@@ -163,8 +188,23 @@ private fun ActiveIndicator(model: AsterModel, row: Task, modifier: Modifier) {
     }
 }
 
+private const val TabMillis = 240
+
+private val tabs =
+    listOf(
+        "Home" to Icons.Outlined.Home,
+        "Downloads" to Icons.Outlined.Download,
+        "History" to Icons.Outlined.History,
+        "Settings" to Icons.Outlined.Settings,
+    )
+
 @Composable
 private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (Int) -> Unit) {
+    val density = LocalDensity.current
+    val available = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val extra = (78 * density.fontScale).dp.takeIf { available >= 226.dp + it } ?: 0.dp
+    val duration = if (reduceMotion) 0 else TabMillis
+    val position = animateDpAsState(48.dp * page, tween(duration), label = "Selected pill")
     Surface(
         modifier.padding(horizontal = 12.dp),
         shape = CircleShape,
@@ -172,54 +212,72 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
         shadowElevation = 4.dp,
         border = glassEdge,
     ) {
-        Row(Modifier.padding(5.dp)) {
-            listOf(
-                    "Home" to Icons.Outlined.Home,
-                    "Downloads" to Icons.Outlined.Download,
-                    "History" to Icons.Outlined.History,
-                    "Settings" to Icons.Outlined.Settings,
-                )
-                .forEachIndexed { i, (label, icon) ->
-                    val active = page == i
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    val expanded =
-                        active &&
-                            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >=
-                                180 + 112 * density.fontScale
+        Box(Modifier.padding(5.dp)) {
+            // The expanded label adds width only to the selected tab. Each preceding icon uses 48
+            // dp.
+            Box(
+                Modifier.offset {
+                        androidx.compose.ui.unit.IntOffset(position.value.roundToPx(), 0)
+                    }
+                    .size(48.dp + extra, 48.dp)
+                    .background(palette.primary, CircleShape)
+            )
+            Row {
+                tabs.forEachIndexed { index, (label, icon) ->
+                    val selected = page == index
+                    val width by
+                        animateDpAsState(
+                            if (selected) 48.dp + extra else 48.dp,
+                            tween(duration),
+                            label = "Tab width",
+                        )
                     val tint by
-                        androidx.compose.animation.animateColorAsState(
-                            if (active) palette.primary else Color.Transparent,
-                            animationSpec =
-                                androidx.compose.animation.core.tween(if (reduceMotion) 0 else 120),
-                            label = "Tab",
+                        animateColorAsState(
+                            if (selected) palette.onPrimary else palette.onSurfaceVariant,
+                            tween(duration),
+                            label = "Tab color",
                         )
                     Surface(
-                        selected = active,
-                        onClick = { choose(i) },
+                        selected = selected,
+                        onClick = { choose(index) },
                         shape = CircleShape,
-                        color = tint,
-                        contentColor = if (active) palette.onPrimary else palette.onSurfaceVariant,
+                        color = Color.Transparent,
+                        contentColor = tint,
+                        modifier = Modifier.size(width, 48.dp),
                     ) {
                         Row(
-                            Modifier.heightIn(min = 48.dp)
-                                .widthIn(min = 48.dp)
-                                .padding(horizontal = if (expanded) 16.dp else 0.dp),
+                            Modifier.clipToBounds(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
-                            Icon(icon, if (expanded) null else label, Modifier.size(20.dp))
-                            if (expanded) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            Icon(icon, label, Modifier.size(20.dp))
+                            if (extra > 0.dp) {
+                                AnimatedVisibility(
+                                    visible = selected,
+                                    enter =
+                                        expandHorizontally(
+                                            tween(duration),
+                                            expandFrom = Alignment.Start,
+                                        ) + fadeIn(tween(duration)),
+                                    exit =
+                                        shrinkHorizontally(
+                                            tween(duration),
+                                            shrinkTowards = Alignment.Start,
+                                        ) + fadeOut(tween(duration / 2)),
+                                ) {
+                                    Text(
+                                        label,
+                                        Modifier.padding(start = 7.dp).clearAndSetSemantics {},
+                                        style = asterType.labelMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
         }
     }
 }
