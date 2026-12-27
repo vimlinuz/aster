@@ -3,6 +3,8 @@ package dev.aster
 import androidx.paging.*
 import androidx.room.Room
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
@@ -136,5 +138,48 @@ class QueueTest {
         queue.pauseAll()
         assertNull(queue.observeActive().first())
         db.close()
+    }
+
+    @Test
+    fun scrollWindowEvictsAndRestoresPages() = runBlocking {
+        val db = open()
+        val queue = db.queue()
+        queue.insert(List(5000) { row.copy(id = it + 1L, stage = Stage.Completed) })
+        val updates = Channel<Unit>(Channel.CONFLATED)
+        val presenter =
+            object : PagingDataPresenter<Task>(coroutineContext.minusKey(Job)) {
+                override suspend fun presentPagingDataEvent(event: PagingDataEvent<Task>) {
+                    updates.trySend(Unit)
+                }
+            }
+        val collect = launch {
+            Pager(downloadWindow) { queue.pages(DownloadFilter.All) }
+                .flow
+                .collectLatest { presenter.collectFrom(it) }
+        }
+        try {
+            withTimeout(15000) {
+                updates.receive()
+                assertEquals(5000, presenter.size)
+                assertEquals(downloadWindow.initialLoadSize, presenter.snapshot().items.size)
+                suspend fun visit(index: Int) {
+                    while (presenter[index] == null) updates.receive()
+                    assertEquals(index + 1L, presenter.peek(index)?.id)
+                }
+                for (i in 0..300 step 6) visit(i)
+                assertNull(presenter.peek(0))
+                assertTrue(presenter.snapshot().items.size <= downloadWindow.maxSize)
+                for (i in 300 downTo 0 step 6) visit(i)
+                assertNull(presenter.peek(300))
+                visit(4500)
+                assertNull(presenter.peek(0))
+                visit(0)
+                assertNull(presenter.peek(4500))
+                assertTrue(presenter.snapshot().items.size <= downloadWindow.maxSize)
+            }
+        } finally {
+            collect.cancelAndJoin()
+            db.close()
+        }
     }
 }
