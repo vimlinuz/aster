@@ -23,7 +23,14 @@ data class Preview(
     val thumbnail: String?,
     val entries: List<Entry>,
     val playlist: Boolean,
-)
+    val total: Int? = null,
+) {
+    val summary
+        get() = playlist && entries.isEmpty()
+
+    val itemLabel
+        get() = if (!summary) "${entries.size} items" else total?.let { "$it items" } ?: "Playlist"
+}
 
 data class Progress(val stage: Stage, val percent: Int = -1, val detail: String = "")
 
@@ -76,52 +83,75 @@ class YtDlpEngine(private val context: Context) : Engine {
             (Regex("ffmpeg version (\\S+)").find(ff)?.groupValues?.get(1) ?: "unknown")
     }
 
-    override fun inspect(url: String): Preview {
+    override fun inspect(url: String) = preview(url, false)
+
+    fun preview(url: String, enumerate: Boolean, processId: String? = null): Preview {
         require(validUrl(url))
-        youtubePreview(url)?.let {
-            return it
+        if (!enumerate) {
+            youtubePlaylist(url)?.let {
+                return it
+            }
+            youtubePreview(url)?.let {
+                return it
+            }
         }
         initialized
         val request =
             YoutubeDLRequest(url)
+                .addCommands(listOf("--flat-playlist", "--yes-playlist", "--dump-single-json"))
+        // An empty slice asks the extractor for playlist metadata without iterating its entries.
+        if (!enumerate) request.addOption("--playlist-items", "1:0")
+        return parsePreview(
+            url,
+            JSONObject(YoutubeDL.execute(request, processId, false).out),
+            enumerate,
+        )
+    }
+
+    fun discover(parent: Task, emit: (List<Entry>) -> Boolean) {
+        require(validUrl(parent.url))
+        initialized
+        val offset = requireNotNull(parent.cursor)
+        val request =
+            YoutubeDLRequest(parent.url)
                 .addCommands(
                     listOf(
                         "--flat-playlist",
                         "--yes-playlist",
-                        "--dump-single-json",
-                        "--ignore-errors",
+                        "--lazy-playlist",
+                        "--playlist-start",
+                        (offset + 1).toString(),
+                        "--print",
+                        "%(.{id,title,url,webpage_url,ie_key,extractor_key,thumbnail,thumbnails,duration,playlist_index})j",
                     )
                 )
-        val root = JSONObject(YoutubeDL.execute(request, null, false).out)
-        val items = root.optJSONArray("entries")
-        val entries =
-            List(items?.length() ?: 1) { index ->
-                val item = if (items == null) root else items.optJSONObject(index) ?: JSONObject()
-                val link =
-                    if (items == null) url
-                    else
-                        listOf(item.optString("webpage_url"), item.optString("url"))
-                            .firstOrNull(::validUrl)
-                            .orEmpty()
-                val extractor = item.optString("ie_key").ifBlank { item.optString("extractor_key") }
-                val id = item.optString("id")
-                Entry(
-                    item.optString("title").ifBlank { "Item ${index + 1}" },
-                    link,
-                    archiveKey(extractor, id, link),
-                    item.cover(),
-                    item.optLong("duration"),
-                )
+        // The wrapper delivers each stdout line on a reader thread. Never throw out of that
+        // callback: the process could block on a full pipe before execute() joins the reader.
+        var failure: Exception? = null
+        val buffer = mutableListOf<Entry>()
+        var count = 0
+        fun flush() {
+            if (buffer.isNotEmpty()) {
+                check(emit(buffer.toList()))
+                buffer.clear()
             }
-        require(entries.isNotEmpty())
-        return Preview(
-            root.optString("title"),
-            root.optString("uploader"),
-            root.optLong("duration"),
-            root.cover() ?: entries.first().thumbnail,
-            entries,
-            items != null,
-        )
+        }
+        val result =
+            YoutubeDL.execute(request, "aster-${parent.id}", false) { _, _, line ->
+                if (failure == null && line.isNotBlank())
+                    try {
+                        val item = JSONObject(line)
+                        check(item.optInt("playlist_index") > 0)
+                        buffer += item.asEntry(offset + count)
+                        count++
+                        if (count == 1 || buffer.size >= 20) flush()
+                    } catch (e: Exception) {
+                        failure = e
+                    }
+            }
+        failure?.let { throw it }
+        flush()
+        check(result.exitCode == 0 && offset + count > 0)
     }
 
     override fun stop(id: Long) {
@@ -206,4 +236,39 @@ private fun JSONObject.cover(): String? {
     return optString("thumbnail")
         .ifBlank { images?.optJSONObject(images.length() - 1)?.optString("url").orEmpty() }
         .takeIf { validUrl(it) && it.startsWith("https://") }
+}
+
+internal fun parsePreview(url: String, root: JSONObject, enumerate: Boolean): Preview {
+    val items = root.optJSONArray("entries")
+    val entries =
+        when {
+            items == null -> listOf(root.asEntry(0, url))
+            !enumerate -> emptyList()
+            else ->
+                List(items.length()) { i -> (items.optJSONObject(i) ?: JSONObject()).asEntry(i) }
+        }
+    if (enumerate) require(items != null && entries.any { validUrl(it.url) })
+    return Preview(
+        root.optString("title").ifBlank { "Playlist" },
+        root.optString("uploader").ifBlank { root.optString("channel") },
+        root.optLong("duration"),
+        root.cover() ?: entries.firstOrNull()?.thumbnail,
+        entries,
+        items != null,
+        root.optInt("playlist_count").takeIf { it > 0 },
+    )
+}
+
+private fun JSONObject.asEntry(index: Int, source: String? = null): Entry {
+    val link =
+        source
+            ?: listOf(optString("webpage_url"), optString("url")).firstOrNull(::validUrl).orEmpty()
+    val extractor = optString("ie_key").ifBlank { optString("extractor_key") }
+    return Entry(
+        optString("title").ifBlank { "Item ${index+1}" },
+        link,
+        archiveKey(extractor, optString("id"), link),
+        cover(),
+        optLong("duration"),
+    )
 }

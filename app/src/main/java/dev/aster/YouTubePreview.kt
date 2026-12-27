@@ -46,10 +46,43 @@ internal fun youtubePreview(url: String, fetch: (String) -> String = ::fetchEmbe
     }
 }
 
-private fun fetchEmbed(id: String): String {
+internal fun youtubePlaylist(
+    url: String,
+    fetch: (String) -> String = { fetchEmbed(it, true) },
+): Preview? {
+    if (!validUrl(url)) return null
+    val uri = url.toUri()
+    if (
+        uri.port != -1 ||
+            uri.host?.lowercase() !in
+                setOf(
+                    "youtube.com",
+                    "www.youtube.com",
+                    "m.youtube.com",
+                    "music.youtube.com",
+                    "youtu.be",
+                )
+    )
+        return null
+    val id = uri.getQueryParameters("list").singleOrNull() ?: return null
+    if (!id.matches(Regex("[a-zA-Z0-9_-]{2,128}"))) return null
+    return runCatching {
+            val data = JSONObject(fetch(id))
+            val title = data.getString("title").takeIf { it.isNotBlank() } ?: return null
+            val cover =
+                data.optString("thumbnail_url").takeIf { validUrl(it) && it.startsWith("https://") }
+            Preview(title, data.optString("author_name"), 0, cover, emptyList(), true)
+        }
+        .getOrNull()
+}
+
+private fun fetchEmbed(id: String) = fetchEmbed(id, false)
+
+private fun fetchEmbed(id: String, playlist: Boolean): String {
+    val target = if (playlist) "playlist%3Flist" else "watch%3Fv"
     val endpoint =
         URL(
-            "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D$id&format=json"
+            "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2F$target%3D$id&format=json"
         )
     val connection = endpoint.openConnection() as HttpURLConnection
     return try {

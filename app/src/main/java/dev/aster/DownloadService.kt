@@ -21,6 +21,8 @@ class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var runner: Job? = null
+    private var discovery: Job? = null
+    private var discovering: Long? = null
     private var current: Long? = null
     private var latest = 0
     private var pendingCommands = 0
@@ -87,8 +89,18 @@ class DownloadService : Service() {
     private suspend fun drain() {
         while (true) {
             val started = latest
+            if (discovery?.isActive != true) {
+                val parent = queue.nextPlaylist()
+                if (parent != null) discovery = scope.launch { discover(parent) }
+            }
             val task = queue.next()
             if (task == null) {
+                if (discovery?.isActive == true || queue.nextPlaylist() != null) {
+                    delay(200)
+                    continue
+                }
+                // A final batch may have committed while next() was suspended.
+                if (queue.next() != null) continue
                 // The last command will restart the runner after its Room write.
                 if (pendingCommands > 0) return
                 if (started != latest) continue
@@ -116,6 +128,67 @@ class DownloadService : Service() {
                     app.preferences.data.first()[alerts] != false
             )
                 manager.notify(task.id.toInt() + 1, notification(result))
+        }
+    }
+
+    private suspend fun discover(parent: Task) = supervisorScope {
+        val id = parent.id
+        if (queue.mark(id, Stage.Queued, Stage.Discovering) == 0) return@supervisorScope
+        discovering = id
+        try {
+            while (!connected(app.preferences.data.first()[wifiOnly] == true)) {
+                if (
+                    queue.mark(
+                        id,
+                        Stage.Discovering,
+                        Stage.Discovering,
+                        "Waiting for network or Wi-Fi",
+                    ) == 0
+                )
+                    return@supervisorScope
+                delay(2000)
+            }
+            if (queue.mark(id, Stage.Discovering, Stage.Discovering) == 0) return@supervisorScope
+            if (current == null)
+                manager.notify(
+                    1,
+                    notification(null).also {
+                        it.extras.putString(Notification.EXTRA_TITLE, parent.title)
+                        it.extras.putString(Notification.EXTRA_TEXT, "Discovering videos…")
+                    },
+                )
+            var offset = requireNotNull(parent.cursor)
+            val worker =
+                async(Dispatchers.IO) {
+                    app.engine.discover(parent) { entries ->
+                        // Apply backpressure on the stdout reader, not the service main thread.
+                        val accepted = runBlocking { queue.append(parent, offset, entries) }
+                        if (accepted) offset += entries.size
+                        accepted
+                    }
+                }
+            var interrupted = false
+            while (!worker.isCompleted) {
+                if (
+                    queue.get(id)?.stage != Stage.Discovering ||
+                        !connected(app.preferences.data.first()[wifiOnly] == true)
+                ) {
+                    interrupted = true
+                    withContext(Dispatchers.IO) { app.engine.stop(id) }
+                }
+                delay(300)
+            }
+            if (interrupted) queue.mark(id, Stage.Discovering, Stage.Queued)
+            else {
+                worker.await()
+                queue.mark(id, Stage.Discovering, Stage.Listed)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            queue.mark(id, Stage.Discovering, Stage.Failed, "Could not finish loading playlist")
+        } finally {
+            discovering = null
         }
     }
 
@@ -208,6 +281,12 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        discovering?.let { id ->
+            app.scope.launch {
+                queue.mark(id, Stage.Discovering, Stage.Paused)
+                app.engine.stop(id)
+            }
+        }
         current?.let { app.scope.launch { app.engine.stop(it) } }
         scope.cancel()
         super.onDestroy()

@@ -61,4 +61,28 @@ class YouTubePreviewTest {
         assertNull(youtubePreview(url) { "invalid" })
         assertNull(youtubePreview(url) { """{"type":"video"}""" })
     }
+
+    @Test
+    fun playlistsRequestOnlyTheListIdAndDeferSelection() {
+        val url = "https://youtu.be/$id?list=PL123&si=secret"
+        val preview =
+            requireNotNull(
+                youtubePlaylist(url) {
+                    assertEquals("PL123", it)
+                    response
+                }
+            )
+        assertTrue(preview.summary)
+        assertEquals("Playlist", preview.itemLabel)
+        assertNull(
+            youtubePlaylist("https://other.example/play?list=PL123") { error("Unexpected request") }
+        )
+        val json =
+            org.json.JSONObject(
+                """{"title":"Mix","playlist_count":320,"entries":[{"url":"https://example.org/a","title":"A","id":"1","ie_key":"Site"}]}"""
+            )
+        assertEquals("320 items", parsePreview(url, json, false).itemLabel)
+        assertTrue(parsePreview(url, json, false).entries.isEmpty())
+        assertEquals("site:1", parsePreview(url, json, true).entries.single().key)
+    }
 }
