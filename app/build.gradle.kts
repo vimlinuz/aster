@@ -1,10 +1,50 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application") version "9.4.1"
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
     id("com.google.devtools.ksp") version "2.3.9"
 }
 
+// The Android wrapper's bundled extractor predates current YouTube formats.
+val ytDlpVersion = "2026.12.12"
+val ytDlpSha256 = "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf"
+val engineResources = layout.buildDirectory.dir("generated/engine/res")
+val bundleEngine =
+    tasks.register("bundleEngine") {
+        inputs.property("version", ytDlpVersion)
+        inputs.property("sha256", ytDlpSha256)
+        outputs.dir(engineResources)
+        val cache = gradle.gradleUserHomeDir.resolve("caches/aster/yt-dlp-$ytDlpVersion")
+        val offline = gradle.startParameter.isOffline
+        doLast {
+            val url = "https://github.com/yt-dlp/yt-dlp/releases/download/$ytDlpVersion/yt-dlp"
+            val bytes =
+                if (cache.exists()) cache.readBytes()
+                else {
+                    check(!offline) { "Run Gradle online once to cache yt-dlp $ytDlpVersion" }
+                    URI(url).toURL().openStream().use { it.readBytes() }
+                }
+            val hash =
+                MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+                    "%02x".format(it)
+                }
+            check(hash == ytDlpSha256) { "Invalid yt-dlp checksum for $ytDlpVersion" }
+            if (!cache.exists()) {
+                cache.parentFile.mkdirs()
+                cache.writeBytes(bytes)
+            }
+            val output = engineResources.get().file("raw/ytdlp").asFile
+            output.parentFile.mkdirs()
+            output.writeBytes(bytes)
+        }
+    }
+
+tasks.named("preBuild") { dependsOn(bundleEngine) }
+
 android {
+    sourceSets["main"].res.directories.add(engineResources.get().asFile.path)
     namespace = "dev.aster"
     compileSdk = 36
     defaultConfig {
@@ -12,6 +52,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
+        buildConfigField("String", "ENGINE_SHA256", "\"$ytDlpSha256\"")
         versionName = "0.1.0"
     }
     buildTypes {

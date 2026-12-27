@@ -209,7 +209,7 @@ storage access. It provides no DRM bypass or login flow.
 
 ## Limitations
 
-- Site support depends on the embedded yt-dlp (2025.11.12 in wrapper 0.18.1).
+- Site support depends on the embedded yt-dlp (2026.12.12).
   Site changes, authentication, regional restrictions and unavailable
   formats can prevent extraction. There is no automatic engine update.
   Check Settings for runtime versions. Some playlist entries have no
@@ -232,8 +232,10 @@ storage access. It provides no DRM bypass or login flow.
 Review [yt-dlp options](https://github.com/yt-dlp/yt-dlp#usage-and-options)
 and wrapper releases together. Pin library and ffmpeg at the same version
 in app/build.gradle.kts. Verify the packaged Python, QuickJS, FFmpeg,
-yt-dlp and ABI set when upgrading. The wrapper retains its installed
-yt-dlp in app data, so check both upgrades and clean installs. Update
+yt-dlp and ABI set when upgrading. The first build downloads the pinned
+yt-dlp release from GitHub and verifies its SHA-256 before caching it
+for offline builds. Update both values in `app/build.gradle.kts` together.
+Aster replaces stale extracted copies on first engine use after an upgrade. Update
 Gradle with the wrapper task, check [AGP compatibility](https://developer.android.com/build/releases/agp-9-4-0-release-notes),
 and update Nixpkgs with `nix flake update nixpkgs`. Review flake.lock and
 rerun the build and tests.

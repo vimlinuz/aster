@@ -5,6 +5,7 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
+import java.security.MessageDigest
 import org.json.JSONObject
 
 data class Entry(
@@ -35,13 +36,22 @@ interface Engine {
 }
 
 class YtDlpEngine(private val context: Context) : Engine {
-    private fun init() {
+    private val initialized by lazy {
+        // The wrapper only extracts yt-dlp on first install. Refresh old copies on upgrade.
+        val engine = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
+        if (engine.exists()) {
+            val hash =
+                MessageDigest.getInstance("SHA-256").digest(engine.readBytes()).joinToString("") {
+                    "%02x".format(it)
+                }
+            if (hash != BuildConfig.ENGINE_SHA256) check(engine.delete())
+        }
         YoutubeDL.init(context)
         FFmpeg.init(context)
     }
 
     fun versions(): String {
-        init()
+        initialized
         val yt =
             YoutubeDL.execute(
                     YoutubeDLRequest(emptyList()).addOption("--version"),
@@ -64,7 +74,7 @@ class YtDlpEngine(private val context: Context) : Engine {
 
     override fun inspect(url: String): Preview {
         require(validUrl(url))
-        init()
+        initialized
         val request =
             YoutubeDLRequest(url)
                 .addCommands(
@@ -120,7 +130,7 @@ class YtDlpEngine(private val context: Context) : Engine {
         progress: (Progress) -> Unit,
     ): File {
         require(validUrl(task.url))
-        init()
+        initialized
         check(directory.isDirectory || directory.mkdirs())
         val original = task.extension == "original"
         fun outputs() =
