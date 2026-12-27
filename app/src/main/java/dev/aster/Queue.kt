@@ -1,9 +1,10 @@
 package dev.aster
 
+import androidx.paging.PagingSource
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
-@Entity
+@Entity(indices = [Index("stage"), Index("batch")])
 data class Task(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val url: String,
@@ -30,14 +31,71 @@ data class Archive(val key: String, val mode: Mode, val destination: String)
 
 fun Task.archive() = Archive(key, mode, destination)
 
+enum class DownloadFilter {
+    All,
+    Active,
+    Completed,
+    Failed,
+}
+
+data class QueueStatus(
+    val running: Boolean = false,
+    val queued: Boolean = false,
+    val paused: Boolean = false,
+    val position: Int = 0,
+    val total: Int = 0,
+) {
+    val batchLabel
+        get() = if (total > 1) "Item $position of $total" else null
+}
+
+private const val RUNNING = "('Extracting','Waiting','Downloading','Processing','Publishing')"
+// Each group can be read in row id order without sorting the full history.
+private const val PENDING =
+    "SELECT * FROM (SELECT * FROM Task WHERE stage IN " +
+        RUNNING +
+        " ORDER BY id) UNION ALL SELECT * FROM (SELECT * FROM Task WHERE stage='Queued' ORDER BY id) UNION ALL "
+
 @Dao
 abstract class Queue {
-    @Query(
-        "SELECT * FROM Task WHERE stage IN ('Extracting','Waiting','Downloading','Processing','Publishing') ORDER BY id LIMIT 1"
-    )
+    @Query("SELECT * FROM Task ORDER BY id") abstract fun observe(): Flow<List<Task>>
+
+    @Query("SELECT * FROM Task WHERE stage IN " + RUNNING + " ORDER BY id LIMIT 1")
     abstract fun observeActive(): Flow<Task?>
 
-    @Query("SELECT * FROM Task ORDER BY id") abstract fun observe(): Flow<List<Task>>
+    @Query(
+        "WITH current AS (SELECT id,batch FROM Task WHERE stage IN " +
+            RUNNING +
+            """ ORDER BY id LIMIT 1)
+        SELECT EXISTS(SELECT 1 FROM current) AS running,
+          EXISTS(SELECT 1 FROM Task WHERE stage='Queued') AS queued,
+          EXISTS(SELECT 1 FROM Task WHERE stage='Paused') AS paused,
+          (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch WHERE t.id<=c.id) AS position,
+          (SELECT COUNT(*) FROM Task t JOIN current c ON t.batch=c.batch) AS total"""
+    )
+    abstract fun observeStatus(): Flow<QueueStatus>
+
+    @Query(
+        PENDING +
+            "SELECT * FROM (SELECT * FROM Task WHERE stage NOT IN " +
+            RUNNING +
+            " AND stage!='Queued' ORDER BY id)"
+    )
+    protected abstract fun allPages(): PagingSource<Int, Task>
+
+    @Query(PENDING + "SELECT * FROM (SELECT * FROM Task WHERE stage='Paused' ORDER BY id)")
+    protected abstract fun activePages(): PagingSource<Int, Task>
+
+    @Query("SELECT * FROM Task WHERE stage=:stage ORDER BY id")
+    protected abstract fun historyPages(stage: Stage): PagingSource<Int, Task>
+
+    fun pages(filter: DownloadFilter) =
+        when (filter) {
+            DownloadFilter.All -> allPages()
+            DownloadFilter.Active -> activePages()
+            DownloadFilter.Completed -> historyPages(Stage.Completed)
+            DownloadFilter.Failed -> historyPages(Stage.Failed)
+        }
 
     @Query(
         "UPDATE Task SET stage=:stage, detail=:detail, percent=:percent WHERE id=:id AND stage IN ('Queued','Extracting','Waiting','Downloading','Processing')"
@@ -99,7 +157,7 @@ abstract class Queue {
     }
 }
 
-@Database(entities = [Task::class, Archive::class], version = 2, exportSchema = false)
+@Database(entities = [Task::class, Archive::class], version = 3, exportSchema = false)
 abstract class AsterDatabase : RoomDatabase() {
     abstract fun queue(): Queue
 }
@@ -120,6 +178,14 @@ val upgradeQueue =
             }
         }
     }
+val indexQueue =
+    object : androidx.room.migration.Migration(2, 3) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX index_Task_stage ON Task(stage)")
+            db.execSQL("CREATE INDEX index_Task_batch ON Task(batch)")
+        }
+    }
+
 val Task.extension
     get() = format ?: mode.extension
 val Task.mime
