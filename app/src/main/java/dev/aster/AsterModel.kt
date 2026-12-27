@@ -66,7 +66,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun input(text: String) {
+    fun input(text: String, typing: Boolean = false) {
         lookup?.cancel()
         url.value = text.trim()
         preview.value = null
@@ -78,7 +78,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
             return
         }
         lookup = viewModelScope.launch {
-            delay(500)
+            if (typing) delay(500)
             status.value = "Reading media…"
             val result =
                 withContext(Dispatchers.IO) { runCatching { app.engine.inspect(link) }.getOrNull() }
@@ -209,3 +209,10 @@ val downloadWindow =
         jumpThreshold = 96,
         enablePlaceholders = true,
     )
+
+// TextField sends both keyboard edits and clipboard replacements through onValueChange.
+internal fun isTypingEdit(previous: String, next: String): Boolean {
+    val prefix = previous.commonPrefixWith(next).length
+    val suffix = previous.commonSuffixWith(next).length
+    return next.length - prefix - suffix <= 1
+}

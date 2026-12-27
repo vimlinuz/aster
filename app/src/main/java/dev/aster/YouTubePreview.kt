@@ -1,6 +1,6 @@
 package dev.aster
 
-import android.net.Uri
+import androidx.core.net.toUri
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
@@ -10,7 +10,7 @@ private val videoId = Regex("[A-Za-z0-9_-]{11}")
 // Only send a canonical video ID to YouTube. Keep playlist context and ambiguous links in yt-dlp.
 internal fun youtubePreview(url: String, fetch: (String) -> String = ::fetchEmbed): Preview? {
     if (!validUrl(url)) return null
-    val uri = Uri.parse(url)
+    val uri = url.toUri()
     if (uri.port != -1 || "list" in uri.queryParameterNames) return null
     val path = uri.pathSegments
     val id =

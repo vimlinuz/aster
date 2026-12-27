@@ -551,7 +551,7 @@ private fun LinkScreen(
             } else
                 TextField(
                     url,
-                    model::input,
+                    { text -> model.input(text, typing = isTypingEdit(url, text)) },
                     Modifier.fillMaxWidth()
                         .focusRequester(requester)
                         .border(BorderStroke(2.dp, palette.primary), shape),

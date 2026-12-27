@@ -7,6 +7,16 @@ import org.junit.Test
 
 class CoreTest {
     @Test
+    fun onlyDebounceSmallLinkEdits() {
+        val link = "https://youtu.be/Abc_123-456"
+        assertFalse(isTypingEdit("", link))
+        assertFalse(isTypingEdit(link, "https://youtu.be/xyz_987-654"))
+        assertTrue(isTypingEdit(link, link + "a"))
+        assertTrue(isTypingEdit(link, link.dropLast(1)))
+        assertTrue(isTypingEdit(link, link.replace("123", "124")))
+    }
+
+    @Test
     fun transferErrorsUseTheFinalCauseWithoutLeakingUrls() {
         val message =
             "WARNING: ffmpeg version\nERROR: unable to download video data: HTTP Error 403: Forbidden https://example.org/private"
