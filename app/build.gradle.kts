@@ -45,6 +45,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-paging:2.8.5")
+    implementation("androidx.paging:paging-compose:3.4.2")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
