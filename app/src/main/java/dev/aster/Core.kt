@@ -39,7 +39,7 @@ fun safeName(title: String) =
     title.replace(Regex("""[\\/:*?"<>|\p{C}]"""), "_").take(60).trim(' ', '.').ifBlank { "Aster" }
 
 object DownloadOptions {
-    val shared =
+    private val transferOptions =
         listOf(
             "--sleep-requests",
             "1",
@@ -61,33 +61,50 @@ object DownloadOptions {
             "--no-overwrites",
             "--no-abort-on-error",
             "--abort-on-unavailable-fragments",
-            "--embed-thumbnail",
-            "--embed-metadata",
-            "--convert-thumbnails",
-            "jpg",
         )
+    val shared =
+        transferOptions +
+            listOf(
+                "--embed-thumbnail",
+                "--embed-metadata",
+                "--convert-thumbnails",
+                "jpg",
+            )
 
-    fun arguments(mode: Mode, rate: Int) =
-        shared +
+    fun arguments(
+        mode: Mode,
+        rate: Int,
+        format: String = mode.extension,
+        quality: Int = 0,
+        embed: Boolean = true,
+    ) =
+        (if (embed) shared else transferOptions) +
             when (mode) {
                 Mode.Music ->
-                    listOf(
-                        "-f",
-                        "bestaudio/best",
-                        "-x",
-                        "--audio-format",
-                        "mp3",
-                        "--audio-quality",
-                        "0",
-                    )
+                    if (format == "original")
+                        listOf(
+                            "-f",
+                            "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[ext=mp3]/bestaudio[ext=opus]",
+                        )
+                    else
+                        listOf(
+                            "-f",
+                            "bestaudio/best",
+                            "-x",
+                            "--audio-format",
+                            format,
+                            "--audio-quality",
+                            if (quality == 0) "0" else "${quality}K",
+                        )
                 Mode.Video ->
                     listOf(
                         "-f",
-                        "bestvideo*+bestaudio/best",
+                        if (quality == 0) "bestvideo*+bestaudio/best"
+                        else "bestvideo*[height<=$quality]+bestaudio/best[height<=$quality]",
                         "--merge-output-format",
-                        "mp4",
+                        format,
                         "--remux-video",
-                        "mp4",
+                        format,
                     )
             } +
             if (rate > 0) listOf("--limit-rate", rate.toString() + "K") else emptyList()
@@ -101,3 +118,13 @@ fun archiveKey(extractor: String, id: String, url: String): String {
         "$site:$id:" + digest.joinToString("") { "%02x".format(it) }
     } else "$site:$id"
 }
+
+data class DownloadConfig(
+    val mode: Mode,
+    val format: String,
+    val quality: Int,
+    val folder: String,
+    val filename: String,
+    val embed: Boolean,
+    val queued: Boolean,
+)

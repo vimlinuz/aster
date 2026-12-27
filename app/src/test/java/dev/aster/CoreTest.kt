@@ -114,4 +114,18 @@ class CoreTest {
         assertEquals(Stage.Processing, parseProgress("[Merger] Merging")?.stage)
         assertNull(parseProgress("https://example.org/private"))
     }
+
+    @Test
+    fun configuredOutput() {
+        assertFalse("-x" in DownloadOptions.arguments(Mode.Music, 0, "original"))
+        val audio = DownloadOptions.arguments(Mode.Music, 0, "m4a", 192, false)
+        assertFalse("--embed-thumbnail" in audio)
+        assertEquals(listOf("--audio-format", "m4a", "--audio-quality", "192K"), audio.takeLast(4))
+        val video = DownloadOptions.arguments(Mode.Video, 0, "mkv", 720)
+        assertTrue(video.contains("bestvideo*[height<=720]+bestaudio/best[height<=720]"))
+        assertEquals(
+            listOf("--merge-output-format", "mkv", "--remux-video", "mkv"),
+            video.takeLast(4),
+        )
+    }
 }
