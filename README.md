@@ -38,6 +38,12 @@ aapt2 for Gradle. Native code comes prebuilt in AARs, so no local NDK build
 is required. Android Studio can open the root Gradle project with the same
 SDK and JDK. On NixOS launch it from the shell to inherit the environment.
 
+## Formatting
+
+Run `nix fmt` from the repository root or `treefmt` in the development shell.
+Use `nix flake check` to check formatting without modifying the working tree.
+The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
+
 ## Using Aster
 
 - **Home** shows media details when available. Playlists start with all
