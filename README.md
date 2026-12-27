@@ -89,16 +89,20 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
 
 ## Using Aster
 
-- **Home** shows media details when available. Playlists start with all
-  items selected. Open Select items to search, invert or deselect visible rows.
+- **Home** accepts pasted or shared links and loads a preview automatically.
+  Choose Music or Video and tap Download to use saved defaults. Playlists
+  start with all available items selected. Select items opens the list.
+  The sliders there reveal search, invert selection and duplicate controls.
   Skip downloaded checks the archive for the final mode and destination.
-- **Download** opens the configuration sheet. Choose a mode, format, quality,
+- **The sliders beside Download** open the configuration sheet. Choose a mode, format, quality,
   folder and metadata options. Add to queue appends to a running queue or
   leaves an idle queue ready for Resume queue. Reopening Aster resumes pending work.
 - **Downloads** shows the current transfer, progress, speed and ETA when
   yt-dlp reports them. Pause stops the process and keeps partial data. Resume
   starts another request against that data. An unavailable item fails
   independently. Retry it without repeating the entire batch.
+- **History** lists completed files. Open the row menu to open, share,
+  or delete a file, or to remove its history entry.
 - **Settings** controls the default mode, per-mode folders, theme, AMOLED
   background, Wi-Fi policy, result notifications and transfer rate in KiB/s.
   Rate and destination changes apply to future transfers and newly queued
