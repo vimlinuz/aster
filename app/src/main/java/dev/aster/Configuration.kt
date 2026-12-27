@@ -12,15 +12,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 private fun MediaHeading(media: Preview) {
-    Surface(shape = round, color = palette.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Row(
-            Modifier.padding(12.dp),
+            Modifier.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -79,7 +83,7 @@ fun Configuration(
     var embed by rememberSaveable { mutableStateOf(prefs[embedTags] != false) }
     val picker = folderPicker(model) { folder = it }
     val music = mode == Mode.Music
-    fun qualityLabel(q: Int) = if (q == 0) "Best available" else if (music) "$q kbps" else "${q}p"
+    fun qualityLabel(q: Int) = if (q == 0) "Best quality" else if (music) "$q kbps" else "${q}p"
     var pending by rememberSaveable { mutableStateOf<Boolean?>(null) }
     fun save(queue: Boolean) {
         if (rememberFolder) model.set(mode.folderKey(), folder)
@@ -128,14 +132,14 @@ fun Configuration(
             ) {
                 MediaHeading(media)
                 ModeSelector(mode) { mode = it }
-                Text("Format", style = MaterialTheme.typography.labelLarge)
+                Text("Output format", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (if (music) listOf("mp3", "m4a", "opus", "original") else listOf("mp4", "mkv"))
                         .forEach { f ->
                             Pill(
                                 when (f) {
                                     "opus" -> "Opus"
-                                    "original" -> "Original audio"
+                                    "original" -> "Original"
                                     else -> f.uppercase()
                                 },
                                 format == f,
@@ -157,16 +161,31 @@ fun Configuration(
                         "Keep the original audio stream without conversion.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                Setting(
-                    Icons.Outlined.Folder,
-                    "Save to",
-                    folderLabel(folder, mode),
-                    { picker.launch(null) },
-                ) {
-                    Icon(Icons.Outlined.ChevronRight, null)
+                Surface(shape = round, color = palette.surfaceContainer) {
+                    Column(Modifier.padding(horizontal = 14.dp)) {
+                        Setting(
+                            Icons.Outlined.Folder,
+                            "Save location",
+                            folderLabel(folder, mode),
+                            { picker.launch(null) },
+                        ) {
+                            Icon(Icons.Outlined.ChevronRight, null)
+                        }
+                        HorizontalDivider(color = palette.outlineVariant)
+                        val wifi = prefs[wifiOnly] == true
+                        Setting(
+                            Icons.Outlined.Wifi,
+                            "Wi-Fi only",
+                            "Wait for a Wi-Fi connection",
+                            { model.set(wifiOnly, !wifi) },
+                        ) {
+                            Checkbox(wifi, null)
+                        }
+                    }
                 }
                 if (folder.isNotEmpty()) TextButton({ folder = "" }) { Text("Use default folder") }
-                CheckRow("Remember this location", rememberFolder) { rememberFolder = it }
+                if (folder.isNotEmpty())
+                    CheckRow("Remember this location", rememberFolder) { rememberFolder = it }
                 if (!media.playlist) {
                     Text("Filename", style = MaterialTheme.typography.labelLarge)
                     TextField(
@@ -204,31 +223,41 @@ fun Configuration(
                 if (expanded) CheckRow("Embed thumbnails and metadata", embed) { embed = it }
                 Spacer(Modifier.height(4.dp))
             }
-            HorizontalDivider()
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Surface(
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                shape = CircleShape,
+                color = palette.surfaceContainerHigh,
+                shadowElevation = 4.dp,
             ) {
-                Text(
-                    format.uppercase() +
-                        " • " +
-                        qualityLabel(quality) +
-                        if (media.playlist) " • $count items" else "",
-                    color = palette.onSurfaceVariant,
-                    fontFamily = mono,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(
-                        { confirm(true) },
-                        Modifier.heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                    ) {
-                        Text("Add to queue")
+                Row(
+                    Modifier.fillMaxWidth().padding(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(dismiss) { Icon(Icons.Outlined.Close, "Close") }
+                    Text(
+                        format.uppercase() +
+                            " · " +
+                            if (media.playlist) "$count items"
+                            else if (format == "original") "Audio" else qualityLabel(quality),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton({ confirm(true) }) {
+                        Icon(Icons.Outlined.AddToQueue, "Add to queue")
                     }
-                    Button({ confirm(false) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        ActionLabel(Icons.Outlined.Download, "Download")
+                    Button(
+                        { confirm(false) },
+                        Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Text(
+                            if (media.playlist) "Download $count"
+                            else if (format == "original") "Download"
+                            else "Download ${format.uppercase()}",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
             }
@@ -240,6 +269,7 @@ fun Configuration(
 fun ColumnScope.Playlist(
     model: AsterModel,
     media: Preview,
+    mode: Mode,
     selected: Set<Int>,
     select: (Set<Int>) -> Unit,
     skip: Boolean,
@@ -249,7 +279,6 @@ fun ColumnScope.Playlist(
 ) {
     BackHandler { back() }
     val prefs by model.prefs.collectAsStateWithLifecycle()
-    val mode = if (prefs[defaultVideo] == true) Mode.Video else Mode.Music
     val destination = prefs[mode.folderKey()].orEmpty()
     val keys by
         remember(mode, destination) { model.app.queue.archivedKeys(mode, destination) }
@@ -259,61 +288,50 @@ fun ColumnScope.Playlist(
     var options by rememberSaveable { mutableStateOf(false) }
     val entries = media.entries
     val shown =
-        remember(media, search) {
-            entries.indices.filter { entries[it].title.contains(search, true) }
+        remember(media, search, options) {
+            entries.indices.filter { !options || entries[it].title.contains(search, true) }
         }
     Row(Modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        Text("Playlist", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-        TextButton({
-            select(entries.indices.toSet())
-            next()
-        }) {
-            Text("Download all")
+        Spacer(Modifier.weight(1f))
+        Text("${selected.size} selected", style = asterType.labelSmall)
+        IconToggleButton(options, { options = it }) {
+            Icon(Icons.Outlined.Tune, "Playlist options")
         }
     }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { MediaHeading(media) }
-        item {
-            TextField(
-                search,
-                { search = it },
-                Modifier.fillMaxWidth(),
-                shape = CircleShape,
-                colors = fieldColors(),
-                placeholder = { Text("Search within playlist") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                singleLine = true,
-            )
-        }
+        if (options)
+            item {
+                TextField(
+                    search,
+                    { search = it },
+                    Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    colors = fieldColors(),
+                    placeholder = { Text("Search within playlist") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    singleLine = true,
+                )
+            }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill("Select all") { select(selected + shown) }
-                Pill("Deselect all") { select(selected - shown.toSet()) }
-                Pill("Invert") {
-                    select((selected - shown.toSet()) + shown.filterNot { it in selected })
-                }
-                Pill("Skip downloaded", skip) { onSkip(!skip) }
+                Pill("Select all") { select(selected + shown.filter { validUrl(entries[it].url) }) }
+                Pill("Clear selection") { select(selected - shown.toSet()) }
+                if (options)
+                    Pill("Invert") {
+                        select(
+                            (selected - shown.toSet()) +
+                                shown.filter { it !in selected && validUrl(entries[it].url) }
+                        )
+                    }
+                if (options) Pill("Skip downloaded", skip) { onSkip(!skip) }
             }
         }
-        item {
-            Surface(
-                onClick = { options = !options },
-                shape = round,
-                color = palette.surfaceContainerLow,
-            ) {
-                Row(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(
-                        "Playlist options",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Icon(Icons.Outlined.Tune, null)
-                }
-            }
-            if (options) {
+        if (options)
+            item {
                 Text(
-                    "Downloaded status uses the default $mode folder. Final checks use your chosen mode and folder.",
+                    "Downloaded status uses the saved $mode folder. Final checks use your chosen mode and folder.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 CheckRow(
@@ -323,7 +341,6 @@ fun ColumnScope.Playlist(
                     model.set(playlistFolders, it)
                 }
             }
-        }
         if (shown.isEmpty()) item { Text("No matching items") }
         items(shown, key = { it }) { i ->
             val entry = entries[i]
@@ -333,10 +350,18 @@ fun ColumnScope.Playlist(
                 select(if (checked) selected - i else selected + i)
             }
             Row(
-                Modifier.fillMaxWidth().clickable { toggle() }.padding(vertical = 6.dp),
+                Modifier.fillMaxWidth()
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                    .background(if (checked) palette.primary.copy(alpha = .105f) else glass)
+                    .border(
+                        1.dp,
+                        palette.primary.copy(alpha = if (checked) .22f else .05f),
+                        androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    )
+                    .clickable(enabled = validUrl(entry.url)) { toggle() }
+                    .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked, { toggle() })
                 Artwork(entry.thumbnail, Modifier.size(64.dp, 44.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(
@@ -357,21 +382,33 @@ fun ColumnScope.Playlist(
                 }
                 if (downloaded)
                     Icon(Icons.Outlined.CheckCircle, "Downloaded", tint = palette.primary)
+                Checkbox(checked, { toggle() }, enabled = validUrl(entry.url))
             }
         }
     }
-    HorizontalDivider()
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        Modifier.padding(vertical = 12.dp),
+        shape = CircleShape,
+        color = palette.surfaceContainerHigh.copy(alpha = .94f),
+        border = glassEdge,
+        shadowElevation = 4.dp,
     ) {
-        Text(
-            "${selected.size} of ${entries.size} selected",
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Button(next, enabled = selected.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Download selected")
+        Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(back) { Icon(Icons.Outlined.Close, "Close selection") }
+            Text(
+                "${selected.size} selected",
+                Modifier.weight(1f),
+                style = asterType.labelMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Button(
+                next,
+                enabled = selected.isNotEmpty(),
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                ActionLabel(Icons.Outlined.Download, "Download ${selected.size}")
+            }
         }
     }
 }

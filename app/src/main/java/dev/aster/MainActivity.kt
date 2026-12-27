@@ -245,7 +245,13 @@ private fun ColumnScope.Home(
                     restore = { it.toSet() },
                 ),
         ) {
-            mutableStateOf(preview?.entries?.indices?.toSet().orEmpty())
+            mutableStateOf(
+                preview
+                    ?.entries
+                    ?.mapIndexedNotNull { i, item -> i.takeIf { validUrl(item.url) } }
+                    ?.toSet()
+                    .orEmpty()
+            )
         }
     var skip by rememberSaveable(preview) { mutableStateOf(true) }
     val media = preview
@@ -271,6 +277,7 @@ private fun ColumnScope.Home(
         Playlist(
             model,
             media,
+            mode,
             selected,
             { selected = it },
             skip,
