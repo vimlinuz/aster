@@ -2,6 +2,7 @@
 
 import http.server
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -33,7 +34,17 @@ def codecs(path):
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     with zipfile.ZipFile(sys.argv[1]) as archive:
-        engine = archive.extract("res/raw/ytdlp", root)
+        resource = "res/raw/ytdlp"
+        if resource not in archive.namelist():
+            # Optimized APKs shorten paths but retain the Android resource name.
+            table = subprocess.check_output(
+                ["aapt2", "dump", "resources", sys.argv[1]], text=True
+            )
+            match = re.search(r"raw/ytdlp\s+\(\) \(file\) (res/\S+)", table)
+            if not match:
+                raise RuntimeError("Missing bundled raw/ytdlp resource")
+            resource = match.group(1)
+        engine = archive.extract(resource, root)
     source = root / "fixture.mp4"
     run(
         "ffmpeg",
