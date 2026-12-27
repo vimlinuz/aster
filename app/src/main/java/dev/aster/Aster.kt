@@ -20,7 +20,10 @@ val rateLimit = intPreferencesKey("rate")
 
 class Aster : Application() {
     val queue by lazy {
-        Room.databaseBuilder(this, AsterDatabase::class.java, "aster.db").build().queue()
+        Room.databaseBuilder(this, AsterDatabase::class.java, "aster.db")
+            .addMigrations(upgradeQueue)
+            .build()
+            .queue()
     }
     val engine by lazy { YtDlpEngine(this) }
     val storage by lazy { Storage(contentResolver) }
@@ -35,3 +38,9 @@ class Aster : Application() {
         recovered.start()
     }
 }
+
+val dynamicColors = booleanPreferencesKey("dynamicColors")
+val embedTags = booleanPreferencesKey("embed")
+val playlistFolders = booleanPreferencesKey("playlistFolders")
+val reduceMotion = booleanPreferencesKey("reduceMotion")
+val askLocation = booleanPreferencesKey("askLocation")

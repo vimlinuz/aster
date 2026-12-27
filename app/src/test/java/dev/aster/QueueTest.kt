@@ -62,4 +62,39 @@ class QueueTest {
         assertFalse(queue.archived(row.key, Mode.Music, ""))
         db.close()
     }
+
+    @Test
+    fun upgradesExistingQueueAndKeepsChoices() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        context.openOrCreateDatabase("legacy.db", 0, null).use { db ->
+            db.execSQL(
+                "CREATE TABLE Task (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, key TEXT NOT NULL, mode TEXT NOT NULL, destination TEXT NOT NULL, batch TEXT NOT NULL, stage TEXT NOT NULL, detail TEXT NOT NULL, percent INTEGER NOT NULL, uri TEXT, repeat INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE Archive (key TEXT NOT NULL, mode TEXT NOT NULL, destination TEXT NOT NULL, PRIMARY KEY(key,mode,destination))"
+            )
+            db.execSQL(
+                "INSERT INTO Task VALUES (1,'https://example.org/a','A','site:a','Music','','playlist','Queued','',-1,NULL,0)"
+            )
+            db.version = 1
+        }
+        val db =
+            Room.databaseBuilder(context, AsterDatabase::class.java, "legacy.db")
+                .addMigrations(upgradeQueue)
+                .allowMainThreadQueries()
+                .build()
+        val queue = db.queue()
+        assertEquals(row, queue.next())
+        val configured =
+            row.copy(id = 2, format = "m4a", quality = 192, embed = false, subfolder = "Test")
+        queue.insert(listOf(configured))
+        queue.pauseAll()
+        assertNull(queue.next())
+        queue.resumeAll()
+        queue.complete(row, "content://media/test")
+        queue.clearHistory()
+        assertEquals(configured, queue.next())
+        assertTrue(queue.archived(row.key, row.mode, ""))
+        db.close()
+    }
 }
