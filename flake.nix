@@ -32,6 +32,7 @@
           sdk
           pkgs.unzip
           pkgs.python3
+          pkgs.skills
           pkgs.ffmpeg-headless
         ];
         JAVA_HOME = pkgs.jdk21_headless.home;
