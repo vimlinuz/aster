@@ -16,7 +16,7 @@ data class Task(
     val detail: String = "",
     val percent: Int = -1,
     val uri: String? = null,
-    val repeat: Boolean = false
+    val repeat: Boolean = false,
 )
 
 @Entity(primaryKeys = ["key", "mode", "destination"])
@@ -26,43 +26,46 @@ fun Task.archive() = Archive(key, mode, destination)
 
 @Dao
 abstract class Queue {
-    @Query("SELECT * FROM Task ORDER BY id")
-    abstract fun observe(): Flow<List<Task>>
+    @Query("SELECT * FROM Task ORDER BY id") abstract fun observe(): Flow<List<Task>>
 
-    @Query("UPDATE Task SET stage=:stage, detail=:detail, percent=:percent WHERE id=:id AND stage IN ('Queued','Extracting','Waiting','Downloading','Processing')")
-    abstract suspend fun transition(id: Long, stage: Stage, detail: String = "", percent: Int = -1): Int
+    @Query(
+        "UPDATE Task SET stage=:stage, detail=:detail, percent=:percent WHERE id=:id AND stage IN ('Queued','Extracting','Waiting','Downloading','Processing')"
+    )
+    abstract suspend fun transition(
+        id: Long,
+        stage: Stage,
+        detail: String = "",
+        percent: Int = -1,
+    ): Int
 
     @Query("UPDATE Task SET stage='Cancelled', detail='' WHERE id=:id AND stage='Paused'")
     abstract suspend fun cancelPaused(id: Long): Int
 
-    @Query("SELECT * FROM Task WHERE id=:id")
-    abstract suspend fun get(id: Long): Task?
+    @Query("SELECT * FROM Task WHERE id=:id") abstract suspend fun get(id: Long): Task?
 
     @Query("SELECT * FROM Task WHERE stage='Queued' ORDER BY id LIMIT 1")
     abstract suspend fun next(): Task?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM Archive WHERE `key`=:key AND mode=:mode AND destination=:destination)")
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM Archive WHERE `key`=:key AND mode=:mode AND destination=:destination)"
+    )
     abstract suspend fun archived(key: String, mode: Mode, destination: String): Boolean
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    abstract suspend fun record(archive: Archive)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun record(archive: Archive)
 
-    @Query("DELETE FROM Archive WHERE mode=:mode")
-    abstract suspend fun clear(mode: Mode)
+    @Query("DELETE FROM Archive WHERE mode=:mode") abstract suspend fun clear(mode: Mode)
 
-    @Delete
-    abstract suspend fun forget(archive: Archive)
+    @Delete abstract suspend fun forget(archive: Archive)
 
-    @Insert
-    abstract suspend fun insert(tasks: List<Task>)
+    @Insert abstract suspend fun insert(tasks: List<Task>)
 
-    @Update
-    abstract suspend fun update(task: Task)
+    @Update abstract suspend fun update(task: Task)
 
-    @Delete
-    abstract suspend fun remove(task: Task)
+    @Delete abstract suspend fun remove(task: Task)
 
-    @Query("UPDATE Task SET stage='Queued', detail='', percent=-1 WHERE stage IN ('Extracting','Waiting','Downloading','Processing','Publishing')")
+    @Query(
+        "UPDATE Task SET stage='Queued', detail='', percent=-1 WHERE stage IN ('Extracting','Waiting','Downloading','Processing','Publishing')"
+    )
     abstract suspend fun recover()
 
     @Transaction

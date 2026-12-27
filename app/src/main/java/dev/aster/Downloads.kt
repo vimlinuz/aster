@@ -15,11 +15,22 @@ fun Summary(task: Task, rows: List<Task>) {
     val batch = rows.filter { it.batch == task.batch }
     Text(task.title, style = MaterialTheme.typography.titleMedium)
     if (batch.size > 1) {
-        val done = batch.count { !it.stage.active && it.stage !in listOf(Stage.Paused, Stage.Queued) }
+        val done = batch.count {
+            !it.stage.active && it.stage !in listOf(Stage.Paused, Stage.Queued)
+        }
         Text("Item ${batch.indexOf(task) + 1} of ${batch.size} · $done finished")
     }
-    Text(listOf(task.mode.name, task.stage.name, if (task.percent >= 0) "${task.percent}%" else "",
-        task.detail).filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+    Text(
+        listOf(
+                task.mode.name,
+                task.stage.name,
+                if (task.percent >= 0) "${task.percent}%" else "",
+                task.detail,
+            )
+            .filter(String::isNotBlank)
+            .joinToString(" · "),
+        style = MaterialTheme.typography.bodyMedium,
+    )
     if (task.stage.active) {
         Spacer(Modifier.height(8.dp))
         if (task.percent < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -33,10 +44,14 @@ fun Downloads(model: AsterModel, rows: List<Task>) {
     val context = LocalContext.current
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (rows.isEmpty()) item { Text("Downloads will appear here.") }
-        if (rows.any { it.stage == Stage.Queued }) item {
-            TextButton(model::start) { Text("Resume queue") }
-        }
-        items(rows.sortedBy { if (it.stage.active) 0 else if (it.stage == Stage.Queued) 1 else 2 }, { it.id }) { task ->
+        if (rows.any { it.stage == Stage.Queued })
+            item {
+                TextButton(model::start) { Text("Resume queue") }
+            }
+        items(
+            rows.sortedBy { if (it.stage.active) 0 else if (it.stage == Stage.Queued) 1 else 2 },
+            { it.id },
+        ) { task ->
             Card(Modifier.fillMaxWidth().animateItem()) {
                 Column(Modifier.padding(16.dp)) {
                     Summary(task, rows)
@@ -48,22 +63,37 @@ fun Downloads(model: AsterModel, rows: List<Task>) {
                             TextButton({ model.change(task, Stage.Cancelled) }) { Text("Cancel") }
                         } else {
                             TextButton({ model.change(task, Stage.Queued) }) {
-                                Text(when (stage) {
-                                    Stage.Paused -> "Resume"
-                                    Stage.Completed, Stage.Skipped -> "Download again"
-                                    else -> "Retry"
-                                })
+                                Text(
+                                    when (stage) {
+                                        Stage.Paused -> "Resume"
+                                        Stage.Completed,
+                                        Stage.Skipped -> "Download again"
+                                        else -> "Retry"
+                                    }
+                                )
                             }
-                            if (stage == Stage.Paused) TextButton({ model.change(task, Stage.Cancelled) }) { Text("Cancel") }
+                            if (stage == Stage.Paused)
+                                TextButton({ model.change(task, Stage.Cancelled) }) {
+                                    Text("Cancel")
+                                }
                             task.uri?.let { address ->
                                 val uri = Uri.parse(address)
                                 fun open(share: Boolean) {
-                                    val intent = if (share) Intent(Intent.ACTION_SEND).apply {
-                                        type = task.mode.mime
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                    } else Intent(Intent.ACTION_VIEW).setDataAndType(uri, task.mode.mime)
+                                    val intent =
+                                        if (share)
+                                            Intent(Intent.ACTION_SEND).apply {
+                                                type = task.mode.mime
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                            }
+                                        else
+                                            Intent(Intent.ACTION_VIEW)
+                                                .setDataAndType(uri, task.mode.mime)
                                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+                                    runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(intent, null)
+                                            )
+                                        }
                                         .onFailure { model.message("Unable to open file") }
                                 }
                                 TextButton({ open(false) }) { Text("Open") }
@@ -78,9 +108,19 @@ fun Downloads(model: AsterModel, rows: List<Task>) {
         }
     }
     deleting?.let { task ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete downloaded file?") },
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete downloaded file?") },
             text = { Text(task.title) },
-            confirmButton = { TextButton({ model.remove(task, true); deleting = null }) { Text("Delete") } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Keep") } })
+            confirmButton = {
+                TextButton({
+                    model.remove(task, true)
+                    deleting = null
+                }) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("Keep") } },
+        )
     }
 }

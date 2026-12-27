@@ -7,15 +7,16 @@ import android.widget.Toast
 import androidx.datastore.preferences.core.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import java.util.UUID
 
 class AsterModel(application: Application) : AndroidViewModel(application) {
     val app = application as Aster
     private val queue = app.queue
     val tasks = queue.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val prefs = app.preferences.data.stateIn(viewModelScope, SharingStarted.Eagerly, emptyPreferences())
+    val prefs =
+        app.preferences.data.stateIn(viewModelScope, SharingStarted.Eagerly, emptyPreferences())
     val url = MutableStateFlow("")
     val page = MutableStateFlow(0)
     val preview = MutableStateFlow<Preview?>(null)
@@ -25,9 +26,11 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            versions.value = withContext(Dispatchers.IO) {
-                runCatching { app.engine.versions() }.getOrDefault("Engine versions unavailable")
-            }
+            versions.value =
+                withContext(Dispatchers.IO) {
+                    runCatching { app.engine.versions() }
+                        .getOrDefault("Engine versions unavailable")
+                }
         }
     }
 
@@ -49,9 +52,11 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         lookup = viewModelScope.launch {
             delay(500)
             status.value = "Reading media…"
-            val result = withContext(Dispatchers.IO) { runCatching { app.engine.inspect(link) }.getOrNull() }
+            val result =
+                withContext(Dispatchers.IO) { runCatching { app.engine.inspect(link) }.getOrNull() }
             preview.value = result
-            status.value = if (result == null) "Could not read media. Check the link and connection." else ""
+            status.value =
+                if (result == null) "Could not read media. Check the link and connection." else ""
         }
     }
 
@@ -76,8 +81,18 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         val dest = prefs.value[if (mode == Mode.Music) musicFolder else videoFolder].orEmpty()
         val batch = UUID.randomUUID().toString()
         viewModelScope.launch {
-            queue.insert(entries.map { Task(url = it.url, title = it.title, key = it.key,
-                mode = mode, destination = dest, batch = batch) })
+            queue.insert(
+                entries.map {
+                    Task(
+                        url = it.url,
+                        title = it.title,
+                        key = it.key,
+                        mode = mode,
+                        destination = dest,
+                        batch = batch,
+                    )
+                }
+            )
             page.value = 1
             start()
         }
@@ -88,34 +103,54 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
             if (stage == Stage.Queued) {
                 val row = queue.get(task.id) ?: return@launch
                 if (row.stage == Stage.Completed || row.stage == Stage.Skipped) {
-                    queue.insert(listOf(row.copy(id = 0, stage = stage, repeat = true, uri = null,
-                        percent = -1, detail = "", batch = UUID.randomUUID().toString())))
+                    queue.insert(
+                        listOf(
+                            row.copy(
+                                id = 0,
+                                stage = stage,
+                                repeat = true,
+                                uri = null,
+                                percent = -1,
+                                detail = "",
+                                batch = UUID.randomUUID().toString(),
+                            )
+                        )
+                    )
                 } else if (row.stage in listOf(Stage.Paused, Stage.Cancelled, Stage.Failed)) {
                     queue.update(row.copy(stage = stage, percent = -1, detail = ""))
                 }
                 start()
             } else if (stage == Stage.Cancelled && task.stage == Stage.Paused) {
-                if (queue.cancelPaused(task.id) == 1) withContext(Dispatchers.IO) {
-                    app.directory(task.id).deleteRecursively()
-                }
+                if (queue.cancelPaused(task.id) == 1)
+                    withContext(Dispatchers.IO) {
+                        app.directory(task.id).deleteRecursively()
+                    }
             } else queue.transition(task.id, stage)
         }
     }
 
     fun remove(row: Task, deleteFile: Boolean) {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                if (deleteFile && !runCatching { app.storage.delete(Uri.parse(row.uri)) }.getOrDefault(false))
-                    return@withContext false
-                app.directory(row.id).deleteRecursively()
-                if (deleteFile) queue.forget(row.archive())
-                queue.remove(row)
-                true
-            }
+            val ok =
+                withContext(Dispatchers.IO) {
+                    if (
+                        deleteFile &&
+                            !runCatching { app.storage.delete(Uri.parse(row.uri)) }
+                                .getOrDefault(false)
+                    )
+                        return@withContext false
+                    app.directory(row.id).deleteRecursively()
+                    if (deleteFile) queue.forget(row.archive())
+                    queue.remove(row)
+                    true
+                }
             if (!ok) message("Cannot delete file. Check access in your file manager.")
         }
     }
 
-    fun clear(mode: Mode) { viewModelScope.launch { queue.clear(mode) } }
+    fun clear(mode: Mode) {
+        viewModelScope.launch { queue.clear(mode) }
+    }
+
     fun message(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
 }
