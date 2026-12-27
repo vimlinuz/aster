@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-  <path android:fillColor="#192D32" android:pathData="M0,0h108v108h-108z"/>
-  <path android:strokeColor="#B2F4D8" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M54,28V66 M38,50L54,66L70,50 M33,79H75 M31,32L36,37 M77,32L72,37"/>
-</vector>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@drawable/aster_sky"/>
+  <foreground android:drawable="@drawable/aster_foreground"/>
+  <monochrome android:drawable="@drawable/aster_foreground"/>
+</adaptive-icon>

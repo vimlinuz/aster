@@ -40,7 +40,7 @@ class DownloadService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
         val builder =
             Notification.Builder(this, "queue")
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setSmallIcon(R.drawable.aster_mark)
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setContentTitle(task?.title ?: "Aster")
