@@ -1,0 +1,64 @@
+package dev.aster
+
+import android.net.Uri
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
+
+private val videoId = Regex("[A-Za-z0-9_-]{11}")
+
+// Only send a canonical video ID to YouTube. Keep playlist context and ambiguous links in yt-dlp.
+internal fun youtubePreview(url: String, fetch: (String) -> String = ::fetchEmbed): Preview? {
+    if (!validUrl(url)) return null
+    val uri = Uri.parse(url)
+    if (uri.port != -1 || "list" in uri.queryParameterNames) return null
+    val path = uri.pathSegments
+    val id =
+        when (uri.host?.lowercase()) {
+            "youtu.be" -> path.singleOrNull()
+            "youtube.com",
+            "www.youtube.com",
+            "m.youtube.com",
+            "music.youtube.com" ->
+                when {
+                    path == listOf("watch") -> uri.getQueryParameters("v").singleOrNull()
+                    path.size == 2 && path.first() in listOf("shorts", "live", "embed") ->
+                        path.last()
+                    else -> null
+                }
+            else -> null
+        } ?: return null
+    if (!videoId.matches(id)) return null
+    return try {
+        val data = JSONObject(fetch(id))
+        if (data.optString("type") != "video") return null
+        val title = data.getString("title").takeIf { it.isNotBlank() } ?: return null
+        val creator = data.getString("author_name")
+        val image =
+            data.getString("thumbnail_url").takeIf { it.startsWith("https://") && validUrl(it) }
+                ?: return null
+        val entry = Entry(title, url, archiveKey("Youtube", id, url), image)
+        Preview(title, creator, 0, image, listOf(entry), playlist = false)
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: org.json.JSONException) {
+        null
+    }
+}
+
+private fun fetchEmbed(id: String): String {
+    val endpoint =
+        URL(
+            "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D$id&format=json"
+        )
+    val connection = endpoint.openConnection() as HttpURLConnection
+    return try {
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 2500
+        connection.readTimeout = 2500
+        if (connection.responseCode != 200) throw java.io.IOException("Preview unavailable")
+        connection.inputStream.bufferedReader().use { it.readText() }
+    } finally {
+        connection.disconnect()
+    }
+}

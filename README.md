@@ -90,6 +90,9 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
 ## Using Aster
 
 - **Home** accepts pasted or shared links and loads a preview automatically.
+  Single YouTube videos use oEmbed for the title, creator and thumbnail.
+  Duration is omitted on this path. Downloads still use yt-dlp for format selection.
+  Playlists, other sites and failed oEmbed requests use yt-dlp for previews.
   Choose Music or Video and tap Download to use saved defaults. Playlists
   start with all available items selected. Select items opens the list.
   The sliders there reveal search, invert selection and duplicate controls.

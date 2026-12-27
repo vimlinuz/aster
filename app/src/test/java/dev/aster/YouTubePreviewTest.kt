@@ -1,0 +1,64 @@
+package dev.aster
+
+import java.io.IOException
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class, manifest = Config.NONE)
+class YouTubePreviewTest {
+    private val id = "Abc_123-456"
+    private val response =
+        """{"type":"video","title":"Clip","author_name":"Creator","thumbnail_url":"https://i.ytimg.com/cover.jpg"}"""
+
+    @Test
+    fun preservesOriginalLinkAndArchiveIdentity() {
+        for (url in
+            listOf(
+                "https://youtu.be/$id?t=25",
+                "https://www.youtube.com/watch?v=$id&si=private",
+                "https://m.youtube.com/shorts/$id",
+                "https://music.youtube.com/watch?v=$id",
+            )) {
+            val preview =
+                requireNotNull(
+                    youtubePreview(url) {
+                        assertEquals(id, it)
+                        response
+                    }
+                )
+            assertFalse(preview.playlist)
+            assertEquals("Creator", preview.creator)
+            assertEquals(
+                Entry("Clip", url, "youtube:$id", "https://i.ytimg.com/cover.jpg"),
+                preview.entries.single(),
+            )
+        }
+    }
+
+    @Test
+    fun skipsPlaylistsAndUnrecognizedLinks() {
+        for (url in
+            listOf(
+                "https://youtube.com/playlist?list=PL1",
+                "https://youtu.be/$id?list=PL1",
+                "https://youtube.com/watch?v=$id&list=PL1",
+                "https://youtube.com.example/watch?v=$id",
+                "https://youtube.com/watch?v=short",
+                "https://youtube.com/watch?v=$id&v=$id",
+            )) {
+            assertNull(youtubePreview(url) { error("Unexpected lookup") })
+        }
+    }
+
+    @Test
+    fun fallsBackOnMissingDataOrNetworkFailure() {
+        val url = "https://youtu.be/$id"
+        assertNull(youtubePreview(url) { throw IOException() })
+        assertNull(youtubePreview(url) { "invalid" })
+        assertNull(youtubePreview(url) { """{"type":"video"}""" })
+    }
+}

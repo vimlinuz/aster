@@ -47,11 +47,15 @@ class YtDlpEngine(private val context: Context) : Engine {
             if (hash != BuildConfig.ENGINE_SHA256) check(engine.delete())
         }
         YoutubeDL.init(context)
+    }
+
+    private val mediaTools by lazy {
+        initialized
         FFmpeg.init(context)
     }
 
     fun versions(): String {
-        initialized
+        mediaTools
         val yt =
             YoutubeDL.execute(
                     YoutubeDLRequest(emptyList()).addOption("--version"),
@@ -74,6 +78,9 @@ class YtDlpEngine(private val context: Context) : Engine {
 
     override fun inspect(url: String): Preview {
         require(validUrl(url))
+        youtubePreview(url)?.let {
+            return it
+        }
         initialized
         val request =
             YoutubeDLRequest(url)
@@ -83,8 +90,6 @@ class YtDlpEngine(private val context: Context) : Engine {
                         "--yes-playlist",
                         "--dump-single-json",
                         "--ignore-errors",
-                        "--sleep-requests",
-                        "1",
                     )
                 )
         val root = JSONObject(YoutubeDL.execute(request, null, false).out)
@@ -130,7 +135,7 @@ class YtDlpEngine(private val context: Context) : Engine {
         progress: (Progress) -> Unit,
     ): File {
         require(validUrl(task.url))
-        initialized
+        mediaTools
         check(directory.isDirectory || directory.mkdirs())
         val original = task.extension == "original"
         fun outputs() =
