@@ -47,6 +47,7 @@ with tempfile.TemporaryDirectory() as directory:
             resource = match.group(1)
         engine = archive.extract(resource, root)
         plugin = archive.read("assets/aster_pipeline.py")
+        worker = archive.extract("assets/aster_worker.py", root)
     plugins = root / "plugins"
     module = plugins / "aster/yt_dlp_plugins/postprocessor/aster_pipeline.py"
     module.parent.mkdir(parents=True)
@@ -218,6 +219,75 @@ with tempfile.TemporaryDirectory() as directory:
             root / "video.%(ext)s",
             link,
         )
+        # The same interpreter must release both gates and select formats afresh.
+        # Pipe all jobs at once so a missing destination handshake fails on timeout.
+        requests = []
+        pending = root / ".pending-123-fixture.mp4"
+        pending.touch()
+        for index, target in enumerate(("mp4", "mp4", "mp3")):
+            args = [
+                "--no-overwrites",
+                "--continue",
+                "--part",
+                "--newline",
+                "--no-colors",
+                "--no-playlist",
+                "--playlist-items",
+                "1",
+                "-o",
+                str(root / f"worker{index}.%(ext)s"),
+            ]
+            if target == "mp4":
+                args.extend(
+                    [
+                        "-f",
+                        "bestvideo*+bestaudio/best",
+                        "--merge-output-format",
+                        "mp4",
+                        "--remux-video",
+                        "mp4",
+                    ]
+                )
+            else:
+                args.extend(
+                    [
+                        "-f",
+                        "bestaudio/best",
+                        "-x",
+                        "--audio-format",
+                        "mp3",
+                        "--audio-quality",
+                        "0",
+                    ]
+                )
+            requests.append(
+                json.dumps(
+                    dict(
+                        token=f"job{index}",
+                        target=target,
+                        automatic=True,
+                        url=link,
+                        args=args,
+                    )
+                )
+            )
+            if target == "mp4":
+                requests.append(json.dumps(str(pending) if index == 0 else ""))
+        log = subprocess.check_output(
+            [sys.executable, "-u", worker, engine, plugins],
+            input="\n".join(requests) + "\n",
+            text=True,
+            timeout=60,
+            stderr=subprocess.STDOUT,
+        )
+        assert (
+            log.count("ASTER_READY") == 1 and log.count("Aster: cached formats") == 2
+        ), log
+        assert "job0 direct" in log and "job1 saved" in log and "job2 saved" in log, log
+        assert (
+            pending.read_bytes() == data and (root / "worker1.mp4").read_bytes() == data
+        )
+        assert codecs(root / "worker2.mp3") == ["mp3"]
         for slots in (2, 1):
             started.clear()
             transferring.clear()

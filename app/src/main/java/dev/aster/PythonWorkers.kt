@@ -62,7 +62,7 @@ internal class PythonWorkers(private val context: Context) {
         task: Task,
         plugins: String,
         args: List<String>,
-        pending: File?,
+        target: Storage.Direct,
         line: (String) -> Unit,
     ): Boolean? {
         val worker =
@@ -98,7 +98,6 @@ internal class PythonWorkers(private val context: Context) {
                     .put("url", task.url)
                     .put("target", task.extension)
                     .put("automatic", (task.quality ?: 0) == 0)
-                    .put("pending", pending?.path)
                     .put("args", JSONArray(options))
                     .put("token", token)
             worker.input.apply {
@@ -117,6 +116,19 @@ internal class PythonWorkers(private val context: Context) {
                     }
                     "$token error" -> throw IOException(error)
                     else -> {
+                        if (message.startsWith("$token destination ")) {
+                            val path =
+                                target
+                                    .reserve(message.substringAfter("$token destination "))
+                                    ?.path
+                                    .orEmpty()
+                            worker.input.apply {
+                                write(JSONObject.quote(path))
+                                newLine()
+                                flush()
+                            }
+                            continue
+                        }
                         if ("ERROR:" in message) error = message.takeLast(2048)
                         line(message)
                     }

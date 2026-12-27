@@ -42,6 +42,7 @@ interface Engine {
         directory: File,
         rate: Int,
         fragments: Int,
+        target: Storage.Direct,
         progress: (Progress) -> Unit,
     ): File
 
@@ -200,6 +201,7 @@ class YtDlpEngine(private val context: Context) : Engine {
         directory: File,
         rate: Int,
         fragments: Int,
+        target: Storage.Direct,
         progress: (Progress) -> Unit,
     ): File {
         require(validUrl(task.url))
@@ -239,7 +241,8 @@ class YtDlpEngine(private val context: Context) : Engine {
         fun onLine(line: String) {
             parseProgress(line)?.let(progress)
         }
-        val direct = workers.execute(task, pipeline[1], args, null, ::onLine)
+        val direct = workers.execute(task, pipeline[1], args, target, ::onLine)
+        if (direct == true) return requireNotNull(target.file).also { check(it.length() > 0) }
         if (direct == null) {
             val request = YoutubeDLRequest(task.url).addCommands(pipeline + args)
             val response =

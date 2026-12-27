@@ -284,7 +284,16 @@ class DownloadService : Service() {
             (!wifi || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
     }
 
-    private suspend fun process(task: Task) = supervisorScope {
+    private suspend fun process(task: Task) {
+        val target = app.storage.Direct(task, app.directory(task.id))
+        try {
+            transfer(task, target)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { target.discard() }
+        }
+    }
+
+    private suspend fun transfer(task: Task, target: Storage.Direct) = supervisorScope {
         val id = task.id
         if (!task.repeat && queue.archived(task.key, task.mode, task.destination)) {
             queue.transition(id, Stage.Skipped, "Already downloaded")
@@ -312,6 +321,7 @@ class DownloadService : Service() {
                     app.directory(id),
                     settings[rateLimit] ?: 0,
                     budget.fragments,
+                    target,
                     progress::set,
                 )
             }
@@ -351,7 +361,7 @@ class DownloadService : Service() {
             try {
                 val output =
                     if (task.extension == "original") task.copy(format = file.extension) else task
-                val uri = withContext(Dispatchers.IO) { app.storage.publish(output, file) }
+                val uri = withContext(Dispatchers.IO) { target.publish(output, file) }
                 queue.complete(output, uri)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

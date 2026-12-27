@@ -62,7 +62,6 @@ class Session(YoutubeDL):
             ]
         self.direct = (
             matched
-            and self.pending
             and info.get("protocol") in ("http", "https")
             and not info.get("is_live")
             and not info.get("fragments")
@@ -70,6 +69,10 @@ class Session(YoutubeDL):
             and info.get("container") != "m4a_dash"
             and not self._pps["post_process"]
         )
+        if self.direct:
+            print(f"{self.token} destination {ext}", flush=True)
+            self.pending = json.loads(sys.stdin.readline())
+            self.direct = bool(self.pending)
         return super().process_info(info)
 
     def dl(self, name, info, subtitle=False, test=False):
@@ -99,7 +102,7 @@ def run(job):
         ydl.link = link
         ydl.target = job["target"]
         ydl.automatic = job["automatic"]
-        ydl.pending = job.get("pending")
+        ydl.token = job["token"]
         ydl.direct = False
         gate = AsterPipelinePP(ydl)
         ydl.add_post_processor(gate, when="before_dl")
