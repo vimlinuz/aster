@@ -171,9 +171,7 @@ mirroring the existing desktop wrapper. Options must remain internally
 configurable without duplicating them per download mode.
 
 ```text
---sleep-requests 1
---sleep-interval 5
---max-sleep-interval 15
+--concurrent-fragments 4
 --retries 10
 --fragment-retries 10
 --retry-sleep "http:exp=5:60"
@@ -198,14 +196,24 @@ Source is under `app/src/main/java/dev/aster`.
   Downloads uses Room paging for the selected filter. The first load reads
   48 rows. Further pages contain 24 rows, with a prefetch distance of 10
   and a target window of 96 loaded rows. Scrolling back reloads evicted
-  pages. Live progress updates only the running row between stage changes.
+  pages. Live progress is tracked by task ID between stage changes.
 - Queue defines Room tasks and a separate archive keyed by extractor and
   media ID, mode and destination. Generic IDs can be ambiguous, so those
   keys include a URL digest. The archive replaces separate text files.
-- DownloadService owns one sequential foreground queue. It checks for
+- DownloadService runs up to three yt-dlp workers. Two items can transfer
+  while another prepares its streams or processes a completed download.
+  File publication runs separately, one file at a time. The service checks for
   validated connectivity and applies Wi-Fi restrictions during transfers.
   Opening the app recovers interrupted rows while preserving paused rows.
   Notification actions can cancel or retry an item.
+- A bundled yt-dlp plugin reserves two transfer slots and one postprocessing
+  slot using process-owned file locks. A nonzero bandwidth limit reserves both
+  transfer slots for one media download and uses a single fragment. Rate changes
+  apply to newly started workers. Metadata requests are outside the bandwidth cap.
+  HTTP 429 responses to yt-dlp queue requests trigger a shared cooldown starting
+  at 15 seconds, doubling on repeated rejections up to 5 minutes. Longer
+  Retry-After values take precedence. During the next minute, new requests
+  start at most once a second. In-flight transfers can continue.
 - Engine uses the [Android wrapper](https://github.com/yausername/youtubedl-android)
   and a list of arguments from Core. Discovery uses a flat, lazy playlist.
   The first item is committed immediately, then batches of up to 20.
