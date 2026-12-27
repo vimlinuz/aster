@@ -332,6 +332,7 @@ class DownloadService : Service() {
         }
         workers.forEach { id -> app.scope.launch { app.engine.stop(id) } }
         scope.cancel()
+        app.scope.launch { app.engine.releaseWorkers() }
         super.onDestroy()
     }
 }

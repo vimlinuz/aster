@@ -43,6 +43,11 @@ interface Engine {
 }
 
 class YtDlpEngine(private val context: Context) : Engine {
+    private val workers = PythonWorkers(context)
+
+    fun releaseWorkers() = workers.release()
+
+    private val previews = android.util.LruCache<String, Pair<Long, Preview>>(24)
     private val initialized by lazy {
         // The wrapper only extracts yt-dlp on first install. Refresh old copies on upgrade.
         val engine = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
@@ -98,7 +103,14 @@ class YtDlpEngine(private val context: Context) : Engine {
             (Regex("ffmpeg version (\\S+)").find(ff)?.groupValues?.get(1) ?: "unknown")
     }
 
-    override fun inspect(url: String) = preview(url, false)
+    override fun inspect(url: String): Preview {
+        val cached = previews.get(url)
+        if (cached != null && android.os.SystemClock.elapsedRealtime() < cached.first)
+            return cached.second
+        return preview(url, false).also {
+            previews.put(url, (android.os.SystemClock.elapsedRealtime() + 120_000) to it)
+        }
+    }
 
     fun preview(url: String, enumerate: Boolean, processId: String? = null): Preview {
         require(validUrl(url))
@@ -173,6 +185,7 @@ class YtDlpEngine(private val context: Context) : Engine {
     }
 
     override fun stop(id: Long) {
+        workers.stop(id)
         YoutubeDL.destroyProcessById("aster-$id")
     }
 
@@ -198,32 +211,33 @@ class YtDlpEngine(private val context: Context) : Engine {
                 }
         // A previous interrupted postprocessor may have left a final-looking file.
         outputs().filter { it.exists() }.forEach { check(it.delete()) }
-        val request =
-            YoutubeDLRequest(task.url)
-                .addCommands(
-                    pipeline +
-                        DownloadOptions.arguments(
-                            task.mode,
-                            rate,
-                            task.extension,
-                            task.quality ?: 0,
-                            task.embed != false,
-                        ) +
-                        listOf(
-                            "--no-playlist",
-                            "--playlist-items",
-                            "1",
-                            "--newline",
-                            "--no-colors",
-                            "-o",
-                            File(directory, "media.%(ext)s").path,
-                        )
+        val args =
+            DownloadOptions.arguments(
+                task.mode,
+                rate,
+                task.extension,
+                task.quality ?: 0,
+                task.embed != false,
+            ) +
+                listOf(
+                    "--no-playlist",
+                    "--playlist-items",
+                    "1",
+                    "--newline",
+                    "--no-colors",
+                    "-o",
+                    File(directory, "media.%(ext)s").path,
                 )
-        val response =
-            YoutubeDL.execute(request, "aster-${task.id}", false) { _, _, line ->
-                parseProgress(line)?.let(progress)
-            }
-        check(response.exitCode == 0)
+        fun onLine(line: String) {
+            parseProgress(line)?.let(progress)
+        }
+        val direct = workers.execute(task, pipeline[1], args, null, ::onLine)
+        if (direct == null) {
+            val request = YoutubeDLRequest(task.url).addCommands(pipeline + args)
+            val response =
+                YoutubeDL.execute(request, "aster-${task.id}", false) { _, _, line -> onLine(line) }
+            check(response.exitCode == 0)
+        }
         val result = outputs().single { it.length() > 0 }
         ready.createNewFile()
         return result
