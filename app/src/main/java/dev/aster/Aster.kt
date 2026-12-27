@@ -1,0 +1,32 @@
+package dev.aster
+
+import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.room.Room
+import kotlinx.coroutines.*
+import java.io.File
+
+val Context.preferences by preferencesDataStore("aster")
+val musicFolder = stringPreferencesKey("music")
+val videoFolder = stringPreferencesKey("video")
+val defaultVideo = booleanPreferencesKey("videoDefault")
+val wifiOnly = booleanPreferencesKey("wifi")
+val alerts = booleanPreferencesKey("alerts")
+val theme = stringPreferencesKey("theme")
+val black = booleanPreferencesKey("black")
+val rateLimit = intPreferencesKey("rate")
+
+class Aster : Application() {
+    val queue by lazy { Room.databaseBuilder(this, AsterDatabase::class.java, "aster.db").build().queue() }
+    val engine by lazy { YtDlpEngine(this) }
+    val storage by lazy { Storage(contentResolver) }
+    fun directory(id: Long) = File(noBackupFilesDir, "aster/$id")
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val recovered by lazy { scope.async { queue.recover() } }
+    override fun onCreate() {
+        super.onCreate()
+        recovered.start()
+    }
+}

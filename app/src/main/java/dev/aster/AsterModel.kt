@@ -1,0 +1,121 @@
+package dev.aster
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.datastore.preferences.core.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.util.UUID
+
+class AsterModel(application: Application) : AndroidViewModel(application) {
+    val app = application as Aster
+    private val queue = app.queue
+    val tasks = queue.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val prefs = app.preferences.data.stateIn(viewModelScope, SharingStarted.Eagerly, emptyPreferences())
+    val url = MutableStateFlow("")
+    val page = MutableStateFlow(0)
+    val preview = MutableStateFlow<Preview?>(null)
+    val status = MutableStateFlow("")
+    val versions = MutableStateFlow("Checking versions…")
+    private var lookup: Job? = null
+
+    init {
+        viewModelScope.launch {
+            versions.value = withContext(Dispatchers.IO) {
+                runCatching { app.engine.versions() }.getOrDefault("Engine versions unavailable")
+            }
+        }
+    }
+
+    fun <T> set(key: Preferences.Key<T>, value: T) {
+        viewModelScope.launch { app.preferences.edit { it[key] = value } }
+    }
+
+    fun input(text: String) {
+        lookup?.cancel()
+        url.value = text.trim()
+        preview.value = null
+        status.value = ""
+        if (url.value.isBlank()) return
+        val link = url.value
+        if (!validUrl(link)) {
+            status.value = "Enter an HTTP or HTTPS link."
+            return
+        }
+        lookup = viewModelScope.launch {
+            delay(500)
+            status.value = "Reading media…"
+            val result = withContext(Dispatchers.IO) { runCatching { app.engine.inspect(link) }.getOrNull() }
+            preview.value = result
+            status.value = if (result == null) "Could not read media. Check the link and connection." else ""
+        }
+    }
+
+    fun accept(text: String) {
+        page.value = 0
+        input(Regex("""https?://\S+""").find(text)?.value ?: text)
+    }
+
+    fun start() {
+        runCatching { app.startForegroundService(Intent(app, DownloadService::class.java)) }
+            .onFailure { message("Open Downloads and resume the queue.") }
+    }
+
+    fun resumePending() {
+        viewModelScope.launch {
+            app.recovered.await()
+            if (queue.next() != null) start()
+        }
+    }
+
+    fun enqueue(entries: List<Entry>, mode: Mode) {
+        val dest = prefs.value[if (mode == Mode.Music) musicFolder else videoFolder].orEmpty()
+        val batch = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            queue.insert(entries.map { Task(url = it.url, title = it.title, key = it.key,
+                mode = mode, destination = dest, batch = batch) })
+            page.value = 1
+            start()
+        }
+    }
+
+    fun change(task: Task, stage: Stage) {
+        viewModelScope.launch {
+            if (stage == Stage.Queued) {
+                val row = queue.get(task.id) ?: return@launch
+                if (row.stage == Stage.Completed || row.stage == Stage.Skipped) {
+                    queue.insert(listOf(row.copy(id = 0, stage = stage, repeat = true, uri = null,
+                        percent = -1, detail = "", batch = UUID.randomUUID().toString())))
+                } else if (row.stage in listOf(Stage.Paused, Stage.Cancelled, Stage.Failed)) {
+                    queue.update(row.copy(stage = stage, percent = -1, detail = ""))
+                }
+                start()
+            } else if (stage == Stage.Cancelled && task.stage == Stage.Paused) {
+                if (queue.cancelPaused(task.id) == 1) withContext(Dispatchers.IO) {
+                    app.directory(task.id).deleteRecursively()
+                }
+            } else queue.transition(task.id, stage)
+        }
+    }
+
+    fun remove(row: Task, deleteFile: Boolean) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                if (deleteFile && !runCatching { app.storage.delete(Uri.parse(row.uri)) }.getOrDefault(false))
+                    return@withContext false
+                app.directory(row.id).deleteRecursively()
+                if (deleteFile) queue.forget(row.archive())
+                queue.remove(row)
+                true
+            }
+            if (!ok) message("Cannot delete file. Check access in your file manager.")
+        }
+    }
+
+    fun clear(mode: Mode) { viewModelScope.launch { queue.clear(mode) } }
+    fun message(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+}
