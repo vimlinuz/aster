@@ -92,8 +92,9 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
 - **Home** accepts pasted or shared links and loads a preview automatically.
   Single YouTube videos use oEmbed for the title, creator and thumbnail.
   Duration is omitted on this path. Downloads still use yt-dlp for format selection.
-  YouTube playlist links also try oEmbed. Other links and failed oEmbed
-  requests use yt-dlp. Home requests playlist metadata with no video list
+  YouTube playlists use the compact YouTube Music share metadata so custom
+  covers take priority over video thumbnails. If unavailable, Aster tries
+  oEmbed and then yt-dlp. Home requests playlist metadata with no video list
   and displays a count only when the source supplies one.
 - **Download all** queues the playlist immediately. Aster discovers videos in
   the foreground service and can start the first transfer during discovery.

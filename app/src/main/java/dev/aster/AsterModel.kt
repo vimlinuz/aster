@@ -137,7 +137,11 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         try {
             val result = work.await() ?: return@coroutineScope false
             if (url.value != link) return@coroutineScope false
-            preview.value = result
+            val cover = preview.value?.thumbnail
+            preview.value =
+                if (isPlaylistCover(cover) && !isPlaylistCover(result.thumbnail))
+                    result.copy(thumbnail = cover)
+                else result
             true
         } finally {
             if (!work.isCompleted)

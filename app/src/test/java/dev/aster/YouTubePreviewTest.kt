@@ -67,7 +67,7 @@ class YouTubePreviewTest {
         val url = "https://youtu.be/$id?list=PL123&si=secret"
         val preview =
             requireNotNull(
-                youtubePlaylist(url) {
+                youtubePlaylist(url, metadata = { throw IOException() }) {
                     assertEquals("PL123", it)
                     response
                 }
@@ -84,5 +84,34 @@ class YouTubePreviewTest {
         assertEquals("320 items", parsePreview(url, json, false).itemLabel)
         assertTrue(parsePreview(url, json, false).entries.isEmpty())
         assertEquals("site:1", parsePreview(url, json, true).entries.single().key)
+    }
+
+    @Test
+    fun playlistCoverWinsOverFirstVideoWithoutListingVideos() {
+        val html =
+            """<head>
+        <meta property="og:url" content="https://music.youtube.com/playlist?list=PL123">
+        <meta property="og:title" content="Rock &amp; Roll">
+        <meta property="og:description" content="Playlist • Creator">
+        <meta property="og:image" content="https://i.ytimg.com/pl_c/PL123/studio_square_thumbnail.jpg?sqp=abc&amp;rs=xyz">
+        <meta property="og:type" content="music.playlist">
+        </head>"""
+        val link = "https://youtube.com/playlist?list=PL123&drli=1"
+        val preview =
+            requireNotNull(
+                youtubePlaylist(link, metadata = { html }) { error("Unexpected oEmbed request") }
+            )
+        assertTrue(preview.summary)
+        assertEquals("Rock & Roll", preview.title)
+        assertEquals("Creator", preview.creator)
+        assertEquals(
+            "https://i.ytimg.com/pl_c/PL123/studio_square_thumbnail.jpg?sqp=abc&rs=xyz",
+            preview.thumbnail,
+        )
+        assertTrue(isPlaylistCover(preview.thumbnail))
+        assertEquals(
+            "Clip",
+            youtubePlaylist(link, metadata = { html.replace("PL123", "PL456") }) { response }?.title,
+        )
     }
 }

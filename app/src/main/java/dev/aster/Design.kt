@@ -210,7 +210,12 @@ fun Artwork(url: String?, modifier: Modifier, radius: Int = 10, mode: Mode = Mod
             tint = palette.onSecondaryContainer,
         )
         if (url != null)
-            AsyncImage(url, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            AsyncImage(
+                url,
+                null,
+                Modifier.matchParentSize(),
+                contentScale = if (isPlaylistCover(url)) ContentScale.Fit else ContentScale.Crop,
+            )
     }
 }
 
