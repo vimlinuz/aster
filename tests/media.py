@@ -1,6 +1,7 @@
 """Exercise bundled yt-dlp with host FFmpeg and a synthetic, CC0 test fixture."""
 
 import http.server
+import time
 import json
 import re
 from pathlib import Path
@@ -45,10 +46,11 @@ with tempfile.TemporaryDirectory() as directory:
                 raise RuntimeError("Missing bundled raw/ytdlp resource")
             resource = match.group(1)
         engine = archive.extract(resource, root)
+        plugin = archive.read("assets/aster_pipeline.py")
     plugins = root / "plugins"
     module = plugins / "aster/yt_dlp_plugins/postprocessor/aster_pipeline.py"
     module.parent.mkdir(parents=True)
-    module.write_bytes(Path("app/src/main/assets/aster_pipeline.py").read_bytes())
+    module.write_bytes(plugin)
     pipeline = [
         "--plugin-dirs",
         plugins,
@@ -80,8 +82,29 @@ with tempfile.TemporaryDirectory() as directory:
     (root / "video.mp4.part").write_bytes(data[:8192])
     resumed = threading.Event()
 
+    rejected = []
+    started = set()
+    transferring = set()
+    events = threading.Condition()
+    release = threading.Event()
+
     class Fixture(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path.startswith("/parallel"):
+                with events:
+                    if self.path in started:
+                        transferring.add(self.path)
+                    started.add(self.path)
+                    events.notify_all()
+                if self.path in transferring:
+                    release.wait(30)
+            if self.path == "/limited.mp4":
+                rejected.append(time.monotonic())
+                if len(rejected) == 1:
+                    self.send_response(429)
+                    self.send_header("Retry-After", "16")
+                    self.end_headers()
+                    return
             if self.path == "/playlist":
                 html = b"""<html><head><title>Test playlist</title></head><body>
                 <iframe src="https://www.youtube.com/embed/Abc_123-456"></iframe>
@@ -195,6 +218,51 @@ with tempfile.TemporaryDirectory() as directory:
             root / "video.%(ext)s",
             link,
         )
+        for slots in (2, 1):
+            started.clear()
+            transferring.clear()
+            release.clear()
+            options = common.copy()
+            if slots == 1:
+                options[options.index("--concurrent-fragments") + 1] = "1"
+                options.extend(["--limit-rate", "512K"])
+            jobs = [
+                subprocess.Popen(
+                    [
+                        *options,
+                        "-o",
+                        root / f"parallel{slots}-{i}.%(ext)s",
+                        link.replace("fixture", f"parallel{slots}-{i}"),
+                    ],
+                    stdout=subprocess.PIPE,
+                    text=True,
+                )
+                for i in range(3)
+            ]
+            try:
+                with events:
+                    assert events.wait_for(
+                        lambda: len(started) == 3 and len(transferring) >= slots, 30
+                    )
+                    assert not events.wait_for(lambda: len(transferring) > slots, 0.5)
+            finally:
+                release.set()
+                for job in jobs:
+                    output, _ = job.communicate(timeout=45)
+                    assert job.returncode == 0 and "Aster: processing" in output, output
+            assert len(transferring) == 3
+        result = subprocess.check_output(
+            [
+                *common,
+                "-o",
+                root / "limited.%(ext)s",
+                link.replace("fixture", "limited"),
+            ],
+            text=True,
+            timeout=65,
+        )
+        assert "Aster: rate limited" in result
+        assert rejected[1] - rejected[0] >= 16
         server.shutdown()
     assert resumed.is_set(), "yt-dlp did not request the remaining bytes"
     assert codecs(root / "music.mp3") == ["mp3"]
