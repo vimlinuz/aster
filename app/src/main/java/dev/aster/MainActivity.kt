@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -516,24 +515,16 @@ private fun LinkScreen(
             }
             if (empty) {
                 Spacer(Modifier.weight(1f))
-                Image(
-                    painterResource(
-                        if (darkSurface) R.drawable.orbit_dark else R.drawable.orbit_light
-                    ),
-                    null,
-                    Modifier.size(224.dp, 176.dp)
-                        .background(
-                            Brush.radialGradient(listOf(Color(0x264285F4), Color.Transparent))
-                        ),
-                )
+                HomeArtwork()
+                Spacer(Modifier.height(12.dp))
                 Text(
                     "What would you\nlike to download?",
                     style = asterType.headlineMedium,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    "Paste a video, audio or playlist link to get started.",
-                    Modifier.padding(top = 8.dp, bottom = 24.dp),
+                    "Paste a video, audio or\nplaylist link to get started.",
+                    Modifier.padding(top = 4.dp, bottom = 24.dp),
                     style = asterType.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = palette.onSurfaceVariant,
