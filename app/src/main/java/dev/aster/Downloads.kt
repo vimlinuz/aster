@@ -1,6 +1,7 @@
 package dev.aster
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -84,7 +85,7 @@ fun Transfer(
             )
         if (!stage.active || small) actions()
     }
-    Reveal(stage.active) {
+    if (stage.active) {
         Spacer(Modifier.height(12.dp))
         val bar = Modifier.fillMaxWidth().height(6.dp)
         if (task.percent < 0) LinearProgressIndicator(bar)
@@ -204,7 +205,12 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         DownloadFilter.entries.forEach { label ->
-                            Pill(label.name, label == filter, strong = true) {
+                            Pill(
+                                label.name,
+                                label == filter,
+                                strong = true,
+                                expandSelection = true,
+                            ) {
                                 filter = label
                             }
                         }
@@ -286,7 +292,11 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                         else glassEdge,
                     modifier = (if (instant) Modifier else Modifier.animateItem()).fillMaxWidth(),
                 ) {
-                    Column(Modifier.padding(14.dp)) {
+                    // Collapse in place without retaining a second set of actions during exit.
+                    Column(
+                        (if (instant) Modifier else Modifier.animateContentSize(tween(210)))
+                            .padding(14.dp)
+                    ) {
                         Transfer(
                             model,
                             task,

@@ -3,6 +3,7 @@
 package dev.aster
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -311,7 +312,13 @@ fun Setting(
 }
 
 @Composable
-fun Pill(label: String, active: Boolean = false, strong: Boolean = false, click: () -> Unit) {
+fun Pill(
+    label: String,
+    active: Boolean = false,
+    strong: Boolean = false,
+    expandSelection: Boolean = false,
+    click: () -> Unit,
+) {
     val instant = LocalReducedMotion.current
     val background by
         animateColorAsState(
@@ -328,6 +335,8 @@ fun Pill(label: String, active: Boolean = false, strong: Boolean = false, click:
         )
     Surface(
         onClick = click,
+        modifier =
+            if (expandSelection && !instant) Modifier.animateContentSize(tween(190)) else Modifier,
         shape = CircleShape,
         color = background,
         contentColor = foreground,
@@ -335,7 +344,10 @@ fun Pill(label: String, active: Boolean = false, strong: Boolean = false, click:
     ) {
         Text(
             label,
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.padding(
+                horizontal = if (active && expandSelection) 17.dp else 14.dp,
+                vertical = 10.dp,
+            ),
             style = MaterialTheme.typography.labelMedium,
         )
     }

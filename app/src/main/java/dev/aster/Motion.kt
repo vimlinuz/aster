@@ -10,7 +10,9 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.IntOffset
 
 internal val LocalReducedMotion = compositionLocalOf { false }
@@ -69,14 +71,14 @@ internal fun ExpandArrow(expanded: Boolean) {
 }
 
 @Composable
-internal fun SmoothProgress(progress: Float, modifier: Modifier = Modifier.fillMaxWidth()) {
+internal fun SmoothProgress(progress: Float, modifier: Modifier = Modifier) {
     val value =
         animateFloatAsState(
             progress.coerceIn(0f, 1f),
             if (LocalReducedMotion.current) snap() else tween(200, easing = LinearEasing),
             label = "Progress",
         )
-    LinearProgressIndicator({ value.value }, modifier)
+    LinearProgressIndicator({ value.value }, modifier.fillMaxWidth())
 }
 
 @Composable
@@ -120,8 +122,8 @@ internal fun animatedScheme(target: ColorScheme): ColorScheme {
         val start = current
         if (start === target) return@LaunchedEffect
         animate(0f, 1f, animationSpec = tween(220)) { fraction, _ ->
-            fun mix(channel: ColorScheme.() -> androidx.compose.ui.graphics.Color) =
-                androidx.compose.ui.graphics.lerp(start.channel(), target.channel(), fraction)
+            fun mix(channel: ColorScheme.() -> Color) =
+                lerp(start.channel(), target.channel(), fraction)
             current =
                 target.copy(
                     background = mix { background },
