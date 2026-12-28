@@ -77,6 +77,49 @@ class ScreenTest {
             )
         looper.idleFor(Duration.ofMillis(500))
         org.junit.Assert.assertEquals(before, inspector().size)
+        tap(root, 302f, 166f)
+        tap(inspector().last(), 112f, 622f)
+        val clipboard = model.app.getSystemService(android.content.ClipboardManager::class.java)
+        org.junit.Assert.assertEquals(
+            "https://example.org/audio",
+            clipboard.primaryClip?.getItemAt(0)?.text,
+        )
+        org.junit.Assert.assertEquals(before, inspector().size)
+
+        runBlocking {
+            model.app.preferences.edit {
+                it[reduceMotion] = true
+                it[theme] = "Dark"
+            }
+        }
+        val limit = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (model.prefs.value[reduceMotion] != true) {
+            check(System.nanoTime() < limit)
+            looper.idle()
+            Thread.yield()
+        }
+        looper.idleFor(Duration.ofMillis(600))
+        tap(root, 302f, 166f)
+        val dark = inspector().last()
+        tap(dark, 293f, 414f)
+        org.junit.Assert.assertEquals(2, model.page.value)
+        val ready = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (model.readingFiles.value) {
+            check(System.nanoTime() < ready)
+            looper.idle()
+            Thread.yield()
+        }
+        org.junit.Assert.assertEquals(
+            "content://media/external/audio/media/42",
+            model.localFiles.value.single().uri.toString(),
+        )
+        model.localFiles.value = emptyList()
+        runBlocking {
+            model.app.preferences.edit {
+                it.remove(reduceMotion)
+                it.remove(theme)
+            }
+        }
         runBlocking { model.app.queue.remove(requireNotNull(model.app.queue.get(1))) }
         model.page.value = 0
     }
