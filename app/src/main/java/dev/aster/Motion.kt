@@ -110,3 +110,44 @@ internal fun ActionButton(
         content = content,
     )
 }
+
+// Interpolate only during a theme change. Keep one instance of the screens and their pagers.
+@Composable
+internal fun animatedScheme(target: ColorScheme): ColorScheme {
+    if (LocalReducedMotion.current) return target
+    var current by remember { mutableStateOf(target) }
+    LaunchedEffect(target) {
+        val start = current
+        if (start === target) return@LaunchedEffect
+        animate(0f, 1f, animationSpec = tween(220)) { fraction, _ ->
+            fun mix(channel: ColorScheme.() -> androidx.compose.ui.graphics.Color) =
+                androidx.compose.ui.graphics.lerp(start.channel(), target.channel(), fraction)
+            current =
+                target.copy(
+                    background = mix { background },
+                    onBackground = mix { onBackground },
+                    surface = mix { surface },
+                    onSurface = mix { onSurface },
+                    onSurfaceVariant = mix { onSurfaceVariant },
+                    surfaceContainerLowest = mix { surfaceContainerLowest },
+                    surfaceContainerLow = mix { surfaceContainerLow },
+                    surfaceContainer = mix { surfaceContainer },
+                    surfaceContainerHigh = mix { surfaceContainerHigh },
+                    surfaceContainerHighest = mix { surfaceContainerHighest },
+                    primary = mix { primary },
+                    onPrimary = mix { onPrimary },
+                    primaryContainer = mix { primaryContainer },
+                    onPrimaryContainer = mix { onPrimaryContainer },
+                    secondary = mix { secondary },
+                    onSecondary = mix { onSecondary },
+                    secondaryContainer = mix { secondaryContainer },
+                    onSecondaryContainer = mix { onSecondaryContainer },
+                    outline = mix { outline },
+                    outlineVariant = mix { outlineVariant },
+                    error = mix { error },
+                )
+        }
+        current = target
+    }
+    return current
+}

@@ -117,7 +117,7 @@ internal fun Screens(model: AsterModel) {
     val instant = prefs[reduceMotion] == true
     CompositionLocalProvider(LocalReducedMotion provides instant) {
         MaterialTheme(
-            colorScheme = colors,
+            colorScheme = animatedScheme(colors),
             typography = asterType,
         ) {
             Surface(Modifier.fillMaxSize()) {
@@ -508,6 +508,15 @@ private fun ColumnScope.Home(
         )
 }
 
+private enum class LinkPhase {
+    Empty,
+    Edit,
+    Fetch,
+    Error,
+    Preview,
+    Pending,
+}
+
 @Composable
 private fun LinkScreen(
     model: AsterModel,
@@ -520,9 +529,16 @@ private fun LinkScreen(
 ) {
     val requester = remember { FocusRequester() }
     var editing by remember { mutableStateOf(false) }
-    val empty = url.isEmpty() && !editing
-    val fetching = status == "Reading media…"
-    val prefs by model.prefs.collectAsStateWithLifecycle()
+    val instant = LocalReducedMotion.current
+    val phase =
+        when {
+            editing -> LinkPhase.Edit
+            url.isEmpty() -> LinkPhase.Empty
+            status == "Reading media…" -> LinkPhase.Fetch
+            status.isNotEmpty() -> LinkPhase.Error
+            media != null -> LinkPhase.Preview
+            else -> LinkPhase.Pending
+        }
     fun paste() {
         val clip = model.app.getSystemService(ClipboardManager::class.java).primaryClip
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
@@ -534,205 +550,243 @@ private fun LinkScreen(
     }
     BackHandler(editing) { editing = false }
     LaunchedEffect(media) { if (media != null) editing = false }
-    LaunchedEffect(editing) { if (editing) requester.requestFocus() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val available = maxHeight
-        Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(scroll)
-                .heightIn(min = available)
-                .padding(bottom = if (editing) 16.dp else if (mini) 188.dp else 92.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        val available = (maxHeight - 68.dp).coerceAtLeast(0.dp)
+        Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
             Header("Aster", brand = true) {
                 if (editing) TextButton({ editing = false }) { Text("Cancel") }
             }
-            if (empty) {
-                Spacer(Modifier.weight(1f))
-                HomeArtwork()
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "What would you\nlike to download?",
-                    style = asterType.headlineMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    "Paste a video, audio or\nplaylist link to get started.",
-                    Modifier.padding(top = 4.dp, bottom = 24.dp),
-                    style = asterType.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = palette.onSurfaceVariant,
-                )
-            } else if (editing) {
-                Text(
-                    "Enter media link",
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
-                    style = asterType.titleLarge,
-                )
-                Text(
-                    "Supports YouTube, SoundCloud, Vimeo, and playlists.",
-                    Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp),
-                    style = asterType.bodySmall,
-                    color = palette.onSurfaceVariant,
-                )
-            } else Spacer(Modifier.height(12.dp))
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-            if (!editing) {
-                Surface(
-                    onClick = { editing = true },
-                    shape = shape,
-                    color = glass,
-                    border = glassEdge,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.Link, null, Modifier.size(20.dp))
-                        Text(
-                            url.ifEmpty { "Paste a link here" },
-                            Modifier.weight(1f).padding(start = 8.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style =
-                                if (empty) asterType.bodyMedium
-                                else asterType.bodySmall.copy(fontFamily = mono),
-                            color = if (empty) palette.onSurfaceVariant else palette.onSurface,
-                        )
-                        if (empty)
-                            IconButton(::paste) {
-                                Icon(Icons.Outlined.ContentPaste, "Paste", Modifier.size(20.dp))
-                            }
-                        else
-                            IconButton({ model.input("") }) {
-                                Icon(Icons.Outlined.Close, "Clear link")
-                            }
+            AnimatedContent(
+                phase,
+                transitionSpec = {
+                    if (instant) (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                    else {
+                        val amount = if (targetState == LinkPhase.Edit) 6 else 20
+                        ((fadeIn(tween(175, 45)) +
+                                slideInVertically(tween(230)) { it / amount }) togetherWith
+                                (fadeOut(tween(125)) + slideOutVertically(tween(160)) { -it / 22 }))
+                            .using(null)
                     }
-                }
-            } else
-                TextField(
-                    url,
-                    { text -> model.input(text, typing = isTypingEdit(url, text)) },
+                },
+                label = "Link preview",
+            ) { current ->
+                val empty = current == LinkPhase.Empty
+                val editor = current == LinkPhase.Edit
+                if (editor) LaunchedEffect(editing) { if (editing) requester.requestFocus() }
+                Column(
                     Modifier.fillMaxWidth()
-                        .focusRequester(requester)
-                        .border(BorderStroke(2.dp, palette.primary), shape),
-                    singleLine = true,
-                    shape = shape,
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedContainerColor = glass,
-                            unfocusedContainerColor = glass,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                    textStyle = asterType.bodySmall.copy(fontFamily = mono),
-                    keyboardOptions =
-                        KeyboardOptions(
-                            keyboardType = KeyboardType.Uri,
-                            imeAction = ImeAction.Done,
-                        ),
-                    keyboardActions = KeyboardActions(onDone = { editing = false }),
-                    placeholder = { Text("Paste a link here", style = asterType.bodyMedium) },
-                    leadingIcon = { Icon(Icons.Outlined.Link, null, Modifier.size(20.dp)) },
-                    trailingIcon = {
-                        if (url.isEmpty())
-                            IconButton(::paste) {
-                                Icon(Icons.Outlined.ContentPaste, "Paste", Modifier.size(20.dp))
-                            }
-                        else
-                            IconButton({ model.input("") }) {
-                                Icon(Icons.Outlined.Close, "Clear link")
-                            }
-                    },
-                )
-            if (empty) {
-                ActionButton(
-                    ::paste,
-                    Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 56.dp),
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp),
+                        .heightIn(min = available)
+                        .padding(bottom = if (editor) 16.dp else if (mini) 188.dp else 92.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ActionLabel(Icons.Outlined.ContentPaste, "Paste from clipboard")
-                }
-                Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Outlined.Share,
-                        null,
-                        Modifier.size(15.dp),
-                        tint = palette.onSurfaceVariant,
-                    )
-                    Text(
-                        "You can also share links directly to Aster.",
-                        Modifier.padding(start = 6.dp),
-                        style = asterType.bodySmall,
-                        color = palette.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-            } else if (editing) {
-                Surface(
-                    onClick = ::paste,
-                    shape = CircleShape,
-                    color = glass,
-                    modifier = Modifier.padding(top = 16.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp))
+                    if (empty) {
+                        Spacer(Modifier.weight(1f))
+                        HomeArtwork()
+                        Spacer(Modifier.height(12.dp))
                         Text(
-                            "From clipboard",
-                            Modifier.weight(1f).padding(start = 10.dp),
+                            "What would you\nlike to download?",
+                            style = asterType.headlineMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            "Paste a video, audio or\nplaylist link to get started.",
+                            Modifier.padding(top = 4.dp, bottom = 24.dp),
+                            style = asterType.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            color = palette.onSurfaceVariant,
+                        )
+                    } else if (editor) {
+                        Text(
+                            "Enter media link",
+                            Modifier.fillMaxWidth().padding(top = 12.dp),
+                            style = asterType.titleLarge,
+                        )
+                        Text(
+                            "Supports YouTube, SoundCloud, Vimeo, and playlists.",
+                            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp),
+                            style = asterType.bodySmall,
+                            color = palette.onSurfaceVariant,
+                        )
+                    } else Spacer(Modifier.height(12.dp))
+                    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+                    if (!editor) {
+                        Surface(
+                            onClick = { editing = true },
+                            shape = shape,
+                            color = glass,
+                            border = glassEdge,
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .padding(start = 16.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.Link, null, Modifier.size(20.dp))
+                                Text(
+                                    url.ifEmpty { "Paste a link here" },
+                                    Modifier.weight(1f).padding(start = 8.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style =
+                                        if (empty) asterType.bodyMedium
+                                        else asterType.bodySmall.copy(fontFamily = mono),
+                                    color =
+                                        if (empty) palette.onSurfaceVariant else palette.onSurface,
+                                )
+                                if (empty)
+                                    IconButton(::paste) {
+                                        Icon(
+                                            Icons.Outlined.ContentPaste,
+                                            "Paste",
+                                            Modifier.size(20.dp),
+                                        )
+                                    }
+                                else
+                                    IconButton({ model.input("") }) {
+                                        Icon(Icons.Outlined.Close, "Clear link")
+                                    }
+                            }
+                        }
+                    } else
+                        TextField(
+                            url,
+                            { text -> model.input(text, typing = isTypingEdit(url, text)) },
+                            Modifier.fillMaxWidth()
+                                .focusRequester(requester)
+                                .border(BorderStroke(2.dp, palette.primary), shape),
+                            singleLine = true,
+                            shape = shape,
+                            colors =
+                                TextFieldDefaults.colors(
+                                    focusedContainerColor = glass,
+                                    unfocusedContainerColor = glass,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                ),
+                            textStyle = asterType.bodySmall.copy(fontFamily = mono),
+                            keyboardOptions =
+                                KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Done,
+                                ),
+                            keyboardActions = KeyboardActions(onDone = { editing = false }),
+                            placeholder = {
+                                Text("Paste a link here", style = asterType.bodyMedium)
+                            },
+                            leadingIcon = { Icon(Icons.Outlined.Link, null, Modifier.size(20.dp)) },
+                            trailingIcon = {
+                                if (url.isEmpty())
+                                    IconButton(::paste) {
+                                        Icon(
+                                            Icons.Outlined.ContentPaste,
+                                            "Paste",
+                                            Modifier.size(20.dp),
+                                        )
+                                    }
+                                else
+                                    IconButton({ model.input("") }) {
+                                        Icon(Icons.Outlined.Close, "Clear link")
+                                    }
+                            },
+                        )
+                    if (empty) {
+                        ActionButton(
+                            ::paste,
+                            Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 56.dp),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp),
+                        ) {
+                            ActionLabel(Icons.Outlined.ContentPaste, "Paste from clipboard")
+                        }
+                        Row(
+                            Modifier.padding(top = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.Share,
+                                null,
+                                Modifier.size(15.dp),
+                                tint = palette.onSurfaceVariant,
+                            )
+                            Text(
+                                "You can also share links directly to Aster.",
+                                Modifier.padding(start = 6.dp),
+                                style = asterType.bodySmall,
+                                color = palette.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                    } else if (editor) {
+                        Surface(
+                            onClick = ::paste,
+                            shape = CircleShape,
+                            color = glass,
+                            modifier = Modifier.padding(top = 16.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp))
+                                Text(
+                                    "From clipboard",
+                                    Modifier.weight(1f).padding(start = 10.dp),
+                                    style = asterType.bodyMedium,
+                                )
+                                Text("Paste", style = asterType.labelLarge)
+                            }
+                        }
+                    }
+                    if (current == LinkPhase.Fetch || (editor && status == "Reading media…")) {
+                        if (instant)
+                            HorizontalDivider(
+                                Modifier.padding(top = 10.dp),
+                                color = palette.primary,
+                            )
+                        else LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
+                        Text(
+                            "Fetching media info…",
+                            Modifier.fillMaxWidth().padding(top = 6.dp),
+                            style = asterType.bodySmall,
+                        )
+                        if (!editor) {
+                            Spacer(Modifier.height(22.dp))
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .aspectRatio(16 / 9f)
+                                    .background(glass, round),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.aster_mark),
+                                    null,
+                                    Modifier.size(38.dp),
+                                    tint = palette.onSurface.copy(alpha = .15f),
+                                )
+                            }
+                            listOf(.56f, 1f, .75f, 1f).forEachIndexed { i, width ->
+                                Spacer(
+                                    Modifier.align(Alignment.Start)
+                                        .padding(top = if (i % 3 == 0) 24.dp else 10.dp)
+                                        .fillMaxWidth(width)
+                                        .height(if (i == 3) 56.dp else 20.dp)
+                                        .background(glass, CircleShape)
+                                )
+                            }
+                        }
+                    } else if (current == LinkPhase.Error || (editor && status.isNotEmpty())) {
+                        Text(
+                            status,
+                            Modifier.fillMaxWidth().padding(top = 12.dp),
+                            color = palette.error,
                             style = asterType.bodyMedium,
                         )
-                        Text("Paste", style = asterType.labelLarge)
+                        if (validUrl(url)) TextButton({ model.input(url) }) { Text("Retry") }
                     }
+                    if (current == LinkPhase.Preview) preview()
                 }
             }
-            if (fetching) {
-                if (prefs[reduceMotion] == true)
-                    HorizontalDivider(Modifier.padding(top = 10.dp), color = palette.primary)
-                else LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
-                Text(
-                    "Fetching media info…",
-                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                    style = asterType.bodySmall,
-                )
-                if (!editing) {
-                    Spacer(Modifier.height(22.dp))
-                    Box(
-                        Modifier.fillMaxWidth().aspectRatio(16 / 9f).background(glass, round),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.aster_mark),
-                            null,
-                            Modifier.size(38.dp),
-                            tint = palette.onSurface.copy(alpha = .15f),
-                        )
-                    }
-                    listOf(.56f, 1f, .75f, 1f).forEachIndexed { i, width ->
-                        Spacer(
-                            Modifier.align(Alignment.Start)
-                                .padding(top = if (i % 3 == 0) 24.dp else 10.dp)
-                                .fillMaxWidth(width)
-                                .height(if (i == 3) 56.dp else 20.dp)
-                                .background(glass, CircleShape)
-                        )
-                    }
-                }
-            } else if (status.isNotEmpty()) {
-                Text(
-                    status,
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
-                    color = palette.error,
-                    style = asterType.bodyMedium,
-                )
-                if (validUrl(url)) TextButton({ model.input(url) }) { Text("Retry") }
-            }
-            if (!editing) preview()
         }
     }
 }

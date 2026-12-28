@@ -1,8 +1,11 @@
 package dev.aster
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -10,10 +13,26 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun HomeArtwork() {
     val dark = darkSurface
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val drift = remember { Animatable(0f) }
+    val floating = !LocalReducedMotion.current && lifecycle == Lifecycle.State.RESUMED
+    LaunchedEffect(floating) {
+        drift.snapTo(0f)
+        // Rest between cycles so the empty page doesn't request frames continuously.
+        while (floating) {
+            delay(1800)
+            drift.animateTo(-3f, tween(2200))
+            drift.animateTo(0f, tween(2200))
+        }
+    }
     val lighting =
         remember(dark) {
             val matrix = ColorMatrix()
@@ -36,7 +55,10 @@ internal fun HomeArtwork() {
         colorFilter = lighting,
         modifier =
             Modifier.size(220.dp, 180.dp)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .graphicsLayer {
+                    translationY = if (floating) drift.value.dp.toPx() else 0f
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
                 .drawWithCache {
                     val mask =
                         Brush.radialGradient(
