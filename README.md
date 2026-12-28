@@ -8,12 +8,10 @@ may fetch artwork before you press Download.
 
 ## Install and build
 
-Aster requires Android 10 (API 29) or newer and targets API 36. Each build
-produces two standalone APKs. Install **arm64-v8a** for most phones or
-**armeabi-v7a** for 32-bit ARM Android. Check the preferred architecture
-with `adb shell getprop ro.product.cpu.abi`. Each APK includes Python,
-QuickJS and FFmpeg for its architecture. There is no universal or x86 APK.
-The commands below use ARM64. Substitute `armeabi-v7a` for ARM32.
+Aster requires Android 10 (API 29) or newer with **64-bit ARM** support
+and targets API 36. Each build produces one **arm64-v8a** APK with Python,
+QuickJS and FFmpeg. To check compatibility, run
+`adb shell getprop ro.product.cpu.abilist64` and look for `arm64-v8a`.
 
 On x86_64 NixOS enable flakes and nix-command. Review the Android SDK terms
 before using this flake, which accepts the SDK license in its Nixpkgs import.
@@ -77,12 +75,11 @@ on Linux. Use the same signing key for future updates. Local debug and
 optimized APKs use a different key and cannot update a release installation.
 
 To publish, change both literals in [app/build.gradle.kts](app/build.gradle.kts)
-in the same push. For example, set `versionName = "0.2.1"` and increase
-`versionCode` from 2 to 3. Use a fresh version name for each release.
-After checks pass on `main`, a separate job verifies the package and version,
-signs both APKs with the same key and publishes `Aster-0.2.1-arm64-v8a.apk`
-and `Aster-0.2.1-armeabi-v7a.apk`, each with its own
-`.sha256` checksum under tag `v0.2.1`. A suffix such as `-rc.1` marks a
+in the same push. For example, set `versionName = "0.3.1"` and increase
+`versionCode` from 3 to 4. Use a fresh version name for each release.
+After checks pass on `main`, a separate job verifies the package, ARM64
+architecture and version, signs the APK and publishes `Aster-0.3.1-arm64-v8a.apk`
+and its `.sha256` checksum under tag `v0.3.1`. A suffix such as `-rc.1` marks a
 prerelease. If signing secrets are missing, configure them and rerun the
 failed release job while the unsigned artifact is available (three days),
 or rerun all jobs on the original push.

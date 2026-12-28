@@ -41,9 +41,8 @@ with tempfile.TemporaryDirectory() as directory:
             for name in archive.namelist()
             if name.startswith("lib/") and name.endswith(".so")
         }
-        assert len(abis) == 1, abis
-        abi = abis.pop()
-        assert abi in ("arm64-v8a", "armeabi-v7a"), abi
+        abi = "arm64-v8a"
+        assert abis == {abi}, abis
         assert f"-{abi}-" in f"{Path(sys.argv[1]).stem}-", (
             "APK filename and native libraries disagree"
         )

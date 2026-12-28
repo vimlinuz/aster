@@ -42,18 +42,13 @@ jobs:
       - name: Run tests, lint and build the optimized release
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug lintRelease assembleRelease
       - name: Check bundled downloader and media conversion
-        run: |
-          for abi in arm64-v8a armeabi-v7a; do
-            python3 tests/media.py "app/build/outputs/apk/release/app-$abi-release-unsigned.apk"
-          done
-      - name: Stage unsigned APKs for signing
+        run: python3 tests/media.py app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
+      - name: Stage unsigned ARM64 APK for signing
         if: github.event_name == 'push' && steps.version.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned-${{ github.sha }}
-          path: |
-            app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
-            app/build/outputs/apk/release/app-armeabi-v7a-release-unsigned.apk
+          path: app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
@@ -79,14 +74,12 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           echo "$tools" >> "$GITHUB_PATH"
-          for abi in arm64-v8a armeabi-v7a; do
-            input="app-$abi-release-unsigned.apk"
-            "$tools/aapt2" dump badging "$input" > badging.txt
-            grep -F "package: name='dev.aster' versionCode='$CODE' versionName='$VERSION'" badging.txt
-            grep -Fx "native-code: '$abi'" badging.txt
-            "$tools/zipalign" -c 4 "$input"
-          done
-      - name: Sign and verify both APKs
+          input="app-arm64-v8a-release-unsigned.apk"
+          "$tools/aapt2" dump badging "$input" > badging.txt
+          grep -F "package: name='dev.aster' versionCode='$CODE' versionName='$VERSION'" badging.txt
+          grep -Fx "native-code: 'arm64-v8a'" badging.txt
+          "$tools/zipalign" -c 4 "$input"
+      - name: Sign and verify the ARM64 APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -100,14 +93,12 @@ jobs:
           store=$(mktemp)
           trap 'rm -f "$store"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$store"
-          for abi in arm64-v8a armeabi-v7a; do
-            apk="Aster-$VERSION-$abi.apk"
-            apksigner sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
-              --out "$apk" "app-$abi-release-unsigned.apk"
-            apksigner verify --verbose "$apk"
-            sha256sum "$apk" > "$apk.sha256"
-          done
+          apk="Aster-$VERSION-arm64-v8a.apk"
+          apksigner sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$apk" "app-arm64-v8a-release-unsigned.apk"
+          apksigner verify --verbose "$apk"
+          sha256sum "$apk" > "$apk.sha256"
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,6 +107,5 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "v$VERSION" \
             "Aster-$VERSION-arm64-v8a.apk" "Aster-$VERSION-arm64-v8a.apk.sha256" \
-            "Aster-$VERSION-armeabi-v7a.apk" "Aster-$VERSION-armeabi-v7a.apk.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Aster $VERSION" \
             --generate-notes "${flags[@]}"
