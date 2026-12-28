@@ -14,18 +14,24 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun HomeArtwork() {
     val dark = darkSurface
-    // Match the brightness and contrast in the Stitch export.
     val lighting =
         remember(dark) {
             val matrix = ColorMatrix()
-            for (channel in 0..2) {
-                matrix[channel, channel] = if (dark) 0.94f * 1.10f else 1.04f * 1.04f
-                matrix[channel, 4] = if (dark) -12.75f else -5.1f
+            if (dark) {
+                // Fade the pale studio backdrop to transparent while retaining the glass edges.
+                for (channel in 0..2) matrix[3, channel] = -1.8f
+                matrix[3, 3] = 0f
+                matrix[3, 4] = 1296f
+            } else {
+                for (channel in 0..2) {
+                    matrix[channel, channel] = 1.04f * 1.04f
+                    matrix[channel, 4] = -5.1f
+                }
             }
             ColorFilter.colorMatrix(matrix)
         }
     Image(
-        painterResource(if (dark) R.drawable.home_glass_dark else R.drawable.home_glass),
+        painterResource(R.drawable.home_glass),
         contentDescription = null,
         colorFilter = lighting,
         modifier =
