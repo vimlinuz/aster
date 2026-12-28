@@ -55,7 +55,7 @@ internal class PythonWorkers(
         builder.environment().apply {
             put(
                 "LD_LIBRARY_PATH",
-                "$home/lib:$base/packages/ffmpeg/usr/lib:$base/packages/aria2c/usr/lib",
+                "${mediaLibraries(base)}:$base/packages/aria2c/usr/lib",
             )
             put("SSL_CERT_FILE", "$home/etc/tls/cert.pem")
             put("PYTHONHOME", home.path)
