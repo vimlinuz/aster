@@ -6,6 +6,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.Deferred
 import org.json.JSONObject
 
 data class Entry(
@@ -51,6 +52,15 @@ interface Engine {
 
 class YtDlpEngine(private val context: Context) : Engine {
     private val workers = PythonWorkers(context)
+
+    suspend fun prepare(
+        link: String,
+        inspection: Deferred<Preview?>,
+        allowed: suspend () -> Boolean,
+    ) {
+        mediaTools
+        workers.prepare(link, pipeline[1], inspection, allowed)
+    }
 
     fun releaseWorkers() = workers.release()
 

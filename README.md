@@ -231,6 +231,12 @@ Source is under `app/src/main/java/dev/aster`.
   at 15 seconds, doubling on repeated rejections up to 5 minutes. Longer
   Retry-After values take precedence. During the next minute, new requests
   start at most once a second. In-flight transfers can continue.
+- A valid paste starts a private interpreter alongside the preview. A single
+  item can prefetch stream information over an allowed network, without
+  starting a download. The matching download reuses that interpreter even
+  if extraction is in progress. Playlist previews never prefetch individual
+  videos. Replacing the link releases unclaimed work. An unused interpreter
+  expires after two minutes.
 - Downloads reuse private Python interpreters for up to 32 jobs each.
   Every job gets a fresh yt-dlp session. Each interpreter caches up to four
   small video format lists for two minutes, excluding live streams. The app

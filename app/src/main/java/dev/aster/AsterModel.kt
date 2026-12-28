@@ -102,8 +102,21 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         lookup = viewModelScope.launch {
             if (typing) delay(500)
             status.value = "Reading media…"
-            val result =
-                withContext(Dispatchers.IO) { runCatching { app.engine.inspect(link) }.getOrNull() }
+            val inspection =
+                async(Dispatchers.IO) { runCatching { app.engine.inspect(link) }.getOrNull() }
+            launch(Dispatchers.IO) {
+                try {
+                    app.engine.prepare(link, inspection) {
+                        app.connected(app.preferences.data.first()[wifiOnly] == true)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Speculation is optional. Preview and normal download still work
+                    // independently.
+                }
+            }
+            val result = inspection.await()
             preview.value = result
             status.value =
                 if (result == null) "Could not read media. Check the link and connection." else ""

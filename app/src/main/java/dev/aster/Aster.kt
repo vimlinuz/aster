@@ -2,6 +2,8 @@ package dev.aster
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
@@ -29,6 +31,13 @@ class Aster : Application() {
     val liveTransfers = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Task>>(emptyMap())
     val engine by lazy { YtDlpEngine(this) }
     val storage by lazy { Storage(contentResolver) }
+
+    fun connected(wifi: Boolean): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            (!wifi || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+    }
 
     fun directory(id: Long) = File(noBackupFilesDir, "aster/$id")
 

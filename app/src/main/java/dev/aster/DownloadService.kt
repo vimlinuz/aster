@@ -3,7 +3,6 @@ package dev.aster
 import android.app.*
 import android.content.Intent
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.IBinder
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
@@ -161,7 +160,7 @@ class DownloadService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val offline = !connected(app.preferences.data.first()[wifiOnly] == true)
+                val offline = !app.connected(app.preferences.data.first()[wifiOnly] == true)
                 val stage = queue.get(task.id)?.stage
                 if (
                     stage !in listOf(Stage.Extracting, Stage.Downloading, Stage.Waiting) ||
@@ -207,7 +206,7 @@ class DownloadService : Service() {
         if (queue.mark(id, Stage.Queued, Stage.Discovering) == 0) return@supervisorScope
         discovering = id
         try {
-            while (!connected(app.preferences.data.first()[wifiOnly] == true)) {
+            while (!app.connected(app.preferences.data.first()[wifiOnly] == true)) {
                 if (
                     queue.mark(
                         id,
@@ -245,7 +244,7 @@ class DownloadService : Service() {
             while (!worker.isCompleted) {
                 if (
                     queue.get(id)?.stage != Stage.Discovering ||
-                        !connected(app.preferences.data.first()[wifiOnly] == true)
+                        !app.connected(app.preferences.data.first()[wifiOnly] == true)
                 ) {
                     interrupted = true
                     withContext(Dispatchers.IO) { app.engine.stop(id) }
@@ -264,7 +263,7 @@ class DownloadService : Service() {
                 retryParent = id
                 discoveryRetries = 0
             }
-            val offline = !connected(app.preferences.data.first()[wifiOnly] == true)
+            val offline = !app.connected(app.preferences.data.first()[wifiOnly] == true)
             if (offline || (transientNetworkFailure(e.message) && discoveryRetries < 3)) {
                 if (!offline) delay(2000L shl discoveryRetries++)
                 queue.mark(id, Stage.Discovering, Stage.Queued)
@@ -275,13 +274,6 @@ class DownloadService : Service() {
         } finally {
             discovering = null
         }
-    }
-
-    private fun connected(wifi: Boolean): Boolean {
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-            (!wifi || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
     }
 
     private suspend fun process(task: Task) {
@@ -304,7 +296,7 @@ class DownloadService : Service() {
             return@supervisorScope
         }
         var settings = app.preferences.data.first()
-        while (!connected(settings[wifiOnly] == true)) {
+        while (!app.connected(settings[wifiOnly] == true)) {
             if (queue.transition(id, Stage.Waiting, "Waiting for network or Wi-Fi") == 0)
                 return@supervisorScope
             if (workers.firstOrNull() == id) manager.notify(1, notification(queue.get(id)))
@@ -335,7 +327,7 @@ class DownloadService : Service() {
             if (
                 !running ||
                     (p.stage != Stage.Processing &&
-                        !connected(app.preferences.data.first()[wifiOnly] == true))
+                        !app.connected(app.preferences.data.first()[wifiOnly] == true))
             ) {
                 interrupted = true
                 withContext(Dispatchers.IO) { app.engine.stop(id) }

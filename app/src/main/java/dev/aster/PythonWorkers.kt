@@ -4,17 +4,38 @@ import android.content.Context
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** One private pipe per process. Only idle interpreters can be checked out again. */
-internal class PythonWorkers(private val context: Context) {
+internal class PythonWorkers(
+    private val context: Context,
+    private val launch: (ProcessBuilder) -> Process = { it.start() },
+) {
     private class Worker(val process: Process) {
         val output = process.inputStream.bufferedReader()
         val input = process.outputStream.bufferedWriter()
         var jobs = 0
+        private var ready = false
+
+        fun ready(): Boolean {
+            if (!ready) ready = output.readLine() == "ASTER_READY"
+            return ready
+        }
+
+        fun send(job: JSONObject) {
+            input.write(job.toString())
+            input.newLine()
+            input.flush()
+        }
     }
 
+    // A preview reserves at most one worker. A matching download takes ownership,
+    // even while the interpreter is starting or extracting the format list.
+    private class Preparation(val worker: Worker, var link: String?)
+
+    private var standby: Preparation? = null
     private val idle = ArrayDeque<Worker>()
     private val running = mutableMapOf<Long, Worker>()
     private val bin = context.applicationInfo.nativeLibraryDir
@@ -42,7 +63,85 @@ internal class PythonWorkers(private val context: Context) {
             put("TMPDIR", context.cacheDir.path)
             put("PATH", get("PATH").orEmpty() + ":" + bin)
         }
-        return Worker(builder.redirectErrorStream(true).start())
+        return Worker(launch(builder.redirectErrorStream(true)))
+    }
+
+    private fun acquire(plugins: String): Worker {
+        while (idle.isNotEmpty() && !idle.last().process.isAlive) idle.removeLast()
+        return idle.removeLastOrNull() ?: start(plugins)
+    }
+
+    private val runtimeOptions =
+        listOf(
+            "--js-runtimes",
+            "quickjs:$bin/libqjs.so",
+            "--ffmpeg-location",
+            "$bin/libffmpeg.so",
+        )
+
+    suspend fun prepare(
+        link: String,
+        plugins: String,
+        inspection: Deferred<Preview?>,
+        allowed: suspend () -> Boolean,
+    ) = coroutineScope {
+        ensureActive()
+        val reservation =
+            synchronized(this@PythonWorkers) {
+                ensureActive()
+                if (running.size >= 3) return@coroutineScope
+                standby?.worker?.process?.destroy()
+                Preparation(acquire(plugins), link).also { standby = it }
+            }
+        val worker = reservation.worker
+        try {
+            val preview = inspection.await() ?: return@coroutineScope
+            if (preview.playlist) {
+                // The first playlist child has a different URL from the pasted link.
+                synchronized(this@PythonWorkers) { reservation.link = null }
+            } else if (preview.entries.singleOrNull()?.url == link && allowed()) {
+                // Cancellation must be able to destroy a blocked reader. Once claimed,
+                // the download owns the pipe and waits for this one lookup to finish.
+                val fetch = async {
+                    synchronized(worker) {
+                        if (synchronized(this@PythonWorkers) { standby === reservation }) {
+                            try {
+                                prefetch(worker, link)
+                            } catch (error: IOException) {
+                                // Closing a cancelled worker unblocks readLine with EOF.
+                                ensureActive()
+                                throw error
+                            }
+                        }
+                    }
+                }
+                withTimeoutOrNull(30_000) { fetch.await() } ?: return@coroutineScope
+            }
+            delay(120_000)
+        } finally {
+            synchronized(this@PythonWorkers) {
+                if (standby === reservation) {
+                    standby = null
+                    worker.process.destroy()
+                }
+            }
+        }
+    }
+
+    private fun prefetch(worker: Worker, link: String) {
+        if (!worker.ready()) throw IOException("Interpreter failed to start")
+        val token = UUID.randomUUID().toString()
+        worker.send(
+            JSONObject()
+                .put("url", link)
+                .put("token", token)
+                .put("prefetch", true)
+                .put("args", JSONArray(runtimeOptions))
+        )
+        while (true) {
+            val line = worker.output.readLine() ?: throw IOException("Interpreter stopped")
+            if (line == "$token prepared" || line == "$token error") return
+        }
     }
 
     @Synchronized
@@ -67,32 +166,26 @@ internal class PythonWorkers(private val context: Context) {
     ): Boolean? {
         val worker =
             synchronized(this) {
-                while (idle.isNotEmpty() && !idle.last().process.isAlive) idle.removeLast()
+                val prepared = standby?.takeIf { it.link == null || it.link == task.url }?.worker
+                if (prepared != null) standby = null
                 val available =
-                    idle.removeLastOrNull()
-                        ?: try {
-                            start(plugins)
-                        } catch (_: IOException) {
-                            return null
-                        }
+                    try {
+                        prepared?.takeIf { it.process.isAlive } ?: acquire(plugins)
+                    } catch (_: IOException) {
+                        return null
+                    }
                 running[task.id] = available
                 available
             }
         var reusable = false
         try {
-            if (worker.jobs++ == 0 && worker.output.readLine() != "ASTER_READY") {
+            if (!synchronized(worker) { worker.process.isAlive && worker.ready() }) {
                 if (synchronized(this) { running[task.id] !== worker }) throw IOException("Stopped")
                 return null
             }
             val token = UUID.randomUUID().toString()
-            val options =
-                args +
-                    listOf(
-                        "--js-runtimes",
-                        "quickjs:$bin/libqjs.so",
-                        "--ffmpeg-location",
-                        "$bin/libffmpeg.so",
-                    )
+            worker.jobs++
+            val options = args + runtimeOptions
             val job =
                 JSONObject()
                     .put("url", task.url)
@@ -100,11 +193,7 @@ internal class PythonWorkers(private val context: Context) {
                     .put("automatic", (task.quality ?: 0) == 0)
                     .put("args", JSONArray(options))
                     .put("token", token)
-            worker.input.apply {
-                write(job.toString())
-                newLine()
-                flush()
-            }
+            worker.send(job)
             var error = "Download failed"
             while (true) {
                 val message = worker.output.readLine() ?: throw IOException(error)
