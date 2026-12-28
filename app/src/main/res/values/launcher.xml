@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<resources>
+  <color name="launcher_dark">#101014</color>
+  <item type="drawable" name="aster">@drawable/aster_light</item>
+</resources>

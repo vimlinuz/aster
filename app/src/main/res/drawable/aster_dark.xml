@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/launcher_dark"/>
+  <foreground android:drawable="@drawable/aster_night_glass"/>
+  <monochrome android:drawable="@drawable/aster_monochrome"/>
+</adaptive-icon>

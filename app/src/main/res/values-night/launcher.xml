@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<resources>
+  <item type="drawable" name="aster">@drawable/aster_dark</item>
+</resources>

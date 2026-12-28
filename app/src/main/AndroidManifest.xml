@@ -9,15 +9,29 @@
   <application android:name=".Aster" android:label="Aster" android:allowBackup="false" android:icon="@drawable/aster" android:dataExtractionRules="@xml/local_data" android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
       <intent-filter>
-        <action android:name="android.intent.action.MAIN"/>
-        <category android:name="android.intent.category.LAUNCHER"/>
-      </intent-filter>
-      <intent-filter>
         <action android:name="android.intent.action.SEND"/>
         <category android:name="android.intent.category.DEFAULT"/>
         <data android:mimeType="text/plain"/>
       </intent-filter>
     </activity>
+    <activity-alias android:name=".LauncherSystem" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true" android:icon="@drawable/aster">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".LauncherLight" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:icon="@drawable/aster_light">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".LauncherDark" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:icon="@drawable/aster_dark">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
     <service android:name=".DownloadService" android:foregroundServiceType="dataSync" android:exported="false"/>
     <service android:name=".ConversionService" android:foregroundServiceType="dataSync|mediaProcessing" android:exported="false"/>
   </application>

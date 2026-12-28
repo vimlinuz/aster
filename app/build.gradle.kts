@@ -1,5 +1,8 @@
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.net.URI
 import java.security.MessageDigest
+import javax.imageio.ImageIO
 
 plugins {
     id("com.android.application") version "9.4.1"
@@ -41,10 +44,47 @@ val bundleEngine =
         }
     }
 
-tasks.named("preBuild") { dependsOn(bundleEngine) }
+// Launchers cannot run the Compose lighting filter. Render the same glass
+// artwork into the 108dp adaptive foreground at xxxhdpi during the build.
+val iconResources = layout.buildDirectory.dir("generated/launcher/res")
+val renderNightIcon =
+    tasks.register("renderNightIcon") {
+        val source = layout.projectDirectory.file("src/main/res/drawable-xxxhdpi/home_glass.jpg")
+        val output = iconResources.map { it.file("drawable-xxxhdpi/aster_night_glass.png") }
+        inputs.file(source)
+        outputs.file(output)
+        doLast {
+            val image = ImageIO.read(source.asFile)
+            val size = 432
+            val height = size * image.height / image.width
+            val layer = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+            val canvas = layer.createGraphics()
+            canvas.setRenderingHint(
+                RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BICUBIC,
+            )
+            canvas.drawImage(image, 0, (size - height) / 2, size, height, null)
+            canvas.dispose()
+            for (y in 0 until size) for (x in 0 until size) {
+                val pixel = layer.getRGB(x, y)
+                if (pixel ushr 24 == 0) continue
+                val sum = (pixel shr 16 and 255) + (pixel shr 8 and 255) + (pixel and 255)
+                val distance = Math.hypot(x - size / 2.0, y - size / 2.0) / size
+                val fade = ((.284 - distance) / .012).coerceIn(0.0, 1.0)
+                val alpha = ((1296 - 1.8 * sum).coerceIn(0.0, 255.0) * fade).toInt()
+                layer.setRGB(x, y, if (alpha < 12) 0 else (alpha shl 24) or (pixel and 0xffffff))
+            }
+            val file = output.get().asFile
+            file.parentFile.mkdirs()
+            check(ImageIO.write(layer, "png", file))
+        }
+    }
+
+tasks.named("preBuild") { dependsOn(bundleEngine, renderNightIcon) }
 
 android {
     sourceSets["main"].res.directories.add(engineResources.get().asFile.path)
+    sourceSets["main"].res.directories.add(iconResources.get().asFile.path)
     namespace = "dev.aster"
     compileSdk = 36
     splits {
