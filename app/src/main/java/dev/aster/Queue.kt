@@ -61,11 +61,25 @@ data class PlaylistStats(
     val total: Int,
     val done: Int,
     val failed: Int,
-    val pending: Int,
+    val queued: Int,
+    val downloading: Int,
     val paused: Int,
     val skipped: Int,
     val cancelled: Int,
-)
+) {
+    val pending
+        get() = queued + downloading
+}
+
+enum class PlaylistSection(val stages: List<Stage>, val count: (PlaylistStats) -> Int) {
+    Downloading(Stage.entries.filter { it.active }, PlaylistStats::downloading),
+    Queued(listOf(Stage.Queued), PlaylistStats::queued),
+    Downloaded(listOf(Stage.Completed), PlaylistStats::done),
+    Failed(listOf(Stage.Failed), PlaylistStats::failed),
+    Paused(listOf(Stage.Paused), PlaylistStats::paused),
+    Skipped(listOf(Stage.Skipped), PlaylistStats::skipped),
+    Cancelled(listOf(Stage.Cancelled), PlaylistStats::cancelled),
+}
 
 private const val GROUPS =
     """
@@ -110,12 +124,13 @@ abstract class Queue {
 
     @Query("SELECT * FROM Task WHERE id=:id") abstract fun observeTask(id: Long): Flow<Task?>
 
-    @Query("SELECT * FROM Task WHERE parentId=:id ORDER BY id")
-    abstract fun children(id: Long): PagingSource<Int, Task>
+    @Query("SELECT * FROM Task WHERE parentId=:id AND stage IN (:stages) ORDER BY id")
+    abstract fun children(id: Long, stages: List<Stage>): PagingSource<Int, Task>
 
     @Query(
         """SELECT batch, COUNT(*) AS total, SUM(stage='Completed') AS done,
-        SUM(stage='Failed') AS failed, SUM(stage IN ('Queued','Extracting','Waiting','Downloading','Processing','Publishing')) AS pending,
+        SUM(stage='Failed') AS failed, SUM(stage='Queued') AS queued,
+        SUM(stage IN $RUNNING) AS downloading,
         SUM(stage='Paused') AS paused, SUM(stage='Skipped') AS skipped, SUM(stage='Cancelled') AS cancelled
         FROM Task WHERE parentId IN (SELECT id FROM Task WHERE cursor IS NOT NULL AND stage != 'Archived') GROUP BY batch"""
     )
@@ -157,6 +172,9 @@ abstract class Queue {
         "UPDATE Task SET stage='Cancelled',detail='' WHERE batch=:batch AND stage IN ('Queued','Paused','Discovering','Extracting','Waiting','Downloading','Processing','Failed')"
     )
     abstract suspend fun cancelBatch(batch: String)
+
+    @Query("UPDATE Task SET stage='Queued',detail='',percent=-1 WHERE parentId=:id AND stage=:from")
+    abstract suspend fun restartChildren(id: Long, from: Stage)
 
     @Insert protected abstract suspend fun insertParent(task: Task): Long
 

@@ -215,7 +215,16 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     val playlistStats =
         queue.stats().map { rows -> rows.associateBy { it.batch } }.distinctUntilChanged()
 
-    fun children(id: Long) = Pager(downloadWindow) { queue.children(id) }.flow
+    fun children(id: Long, section: PlaylistSection) =
+        Pager(downloadWindow) { queue.children(id, section.stages) }.flow
+
+    fun restartChildren(id: Long, section: PlaylistSection) {
+        require(section == PlaylistSection.Failed || section == PlaylistSection.Paused)
+        viewModelScope.launch {
+            queue.restartChildren(id, section.stages.single())
+            start()
+        }
+    }
 
     fun controlPlaylist(parent: Task, action: Stage) {
         viewModelScope.launch {
@@ -327,7 +336,9 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (stage == Stage.Queued) {
                 val row = queue.get(task.id) ?: return@launch
-                if (row.stage == Stage.Completed || row.stage == Stage.Skipped) {
+                if (row.stage == Stage.Skipped && row.parentId != null) {
+                    queue.update(row.copy(stage = stage, repeat = true, percent = -1, detail = ""))
+                } else if (row.stage == Stage.Completed || row.stage == Stage.Skipped) {
                     queue.insert(
                         listOf(
                             row.copy(

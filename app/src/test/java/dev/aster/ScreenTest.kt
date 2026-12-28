@@ -2,6 +2,9 @@ package dev.aster
 
 import android.graphics.*
 import android.os.Looper
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.*
+import androidx.core.view.descendants
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
 import java.time.Duration
@@ -339,16 +342,58 @@ class ScreenTest {
         } finally {
             org.robolectric.shadows.ShadowChoreographer.setPaused(false)
         }
-        applyTheme("Dark")
         // Reopen the cancelled playlist and wait for its first child to be paged in.
         settled()
         tap(115f, 174f)
+        val compose =
+            (root as android.view.ViewGroup).descendants.filterIsInstance<ViewRootForTest>().first()
+        fun visible(label: String) =
+            compose.semanticsOwner.getAllSemanticsNodes(true).any { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+            }
+        fun awaitRow(label: String) {
+            val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+            do {
+                check(System.nanoTime() < deadline) { "Missing $label" }
+                settled()
+            } while (!visible(label))
+        }
+        awaitRow("Cancelled")
+        check(!visible(first.title))
+        runBlocking { queue.update(first.copy(stage = Stage.Downloading)) }
+        awaitRow("Downloading")
+        awaitRow(first.title)
+        runBlocking { queue.transition(first.id, Stage.Failed, "Disconnected") }
+        awaitRow("Failed")
+        settled()
+        check(!visible("Downloading") && !visible(first.title))
+        runBlocking { queue.cancelBatch(first.batch) }
+        val cleared = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (visible("Failed")) {
+            check(System.nanoTime() < cleared)
+            settled()
+        }
+        settled()
+        val cancelled =
+            compose.semanticsOwner.getAllSemanticsNodes(true).single { node ->
+                node.config.contains(SemanticsProperties.Heading) &&
+                    node.config.getOrNull(SemanticsProperties.Text)?.any {
+                        it.text == "Cancelled"
+                    } == true
+            }
+        check(cancelled.config[SemanticsActions.OnClick].action!!.invoke())
+        awaitRow(first.title)
+        activity.onBackPressedDispatcher.onBackPressed()
+        settled()
+        tap(115f, 174f)
+        awaitRow(first.title) // Expansion survives returning to the playlist.
         val childReady = System.nanoTime() + Duration.ofSeconds(5).toNanos()
         do {
             check(System.nanoTime() < childReady)
             settled()
-            tap(302f, 230f)
+            tap(302f, 268f)
         } while (inspector().size == baseWindows)
+        applyTheme("Dark")
         // Remove the first cancelled entry without touching the rest of the group.
         tap(124f, 744f, inspector().last())
         check(inspector().size == baseWindows)

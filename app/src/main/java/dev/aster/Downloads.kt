@@ -14,7 +14,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
@@ -169,6 +171,7 @@ fun Downloads(
         rememberSaveable(history) {
             mutableStateOf(if (history) DownloadFilter.Completed else DownloadFilter.All)
         }
+    var selections by rememberSaveable { mutableStateOf(emptyMap<Long, Set<PlaylistSection>>()) }
     val currentDetail by rememberUpdatedState(detail)
     val overview = remember(model, filter) { model.downloads(filter) }.visiblePages()
     val overviewScroll = key(filter) { rememberLazyListState() }
@@ -212,9 +215,25 @@ fun Downloads(
                 }
             }
         if (!history && list.running) QueueSpeed(model)
-        val shown =
-            if (parentId == null) overview
-            else remember(model, parentId) { model.children(parentId) }.visiblePages()
+        if (parentId != null) {
+            val expanded = selections[parentId] ?: setOf(PlaylistSection.Downloading)
+            PlaylistDetails(
+                model,
+                parentId,
+                header,
+                stats[header?.batch],
+                list,
+                mini,
+                expanded,
+                toggle = { section ->
+                    val next = if (section in expanded) expanded - section else expanded + section
+                    selections = selections + (parentId to next)
+                },
+                delete = { deleting = it },
+            )
+            return@PlaylistNavigation
+        }
+        val shown = overview
         val states = shown.loadState
         val instant = LocalReducedMotion.current
         val filterFade = remember { Animatable(1f) }
@@ -228,16 +247,12 @@ fun Downloads(
             } else filterFade.snapTo(1f)
         }
         LazyColumn(
-            state = if (parentId == null) overviewScroll else rememberLazyListState(),
+            state = overviewScroll,
             modifier = Modifier.graphicsLayer { alpha = filterFade.value },
             contentPadding = PaddingValues(bottom = if (mini) 200.dp else 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (parentId != null)
-                item(key = "parent", contentType = "playlist") {
-                    header?.let { PlaylistCard(model, it, stats[it.batch], null) }
-                }
-            if (!history && parentId == null)
+            if (!history)
                 item(key = "filters", contentType = "filters") {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -255,7 +270,7 @@ fun Downloads(
                         }
                     }
                 }
-            if (!history && parentId == null && list.queued && !list.running)
+            if (!history && list.queued && !list.running)
                 item(key = "resume", contentType = "resume") {
                     TextButton(model::start) { Text("Resume queue") }
                 }
@@ -267,7 +282,7 @@ fun Downloads(
                 item(key = "loading", contentType = "loading") {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-            else if (shown.itemCount == 0 && parentId == null)
+            else if (shown.itemCount == 0)
                 item(key = "empty", contentType = "empty") {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 72.dp),
@@ -321,31 +336,13 @@ fun Downloads(
                     }
                     return@items
                 }
-                val stage = task.stage
-                Surface(
-                    shape = round,
-                    color = if (stage == Stage.Failed) palette.error.copy(alpha = .07f) else glass,
-                    border =
-                        if (stage == Stage.Failed)
-                            BorderStroke(1.dp, palette.error.copy(alpha = .32f))
-                        else glassEdge,
-                    modifier =
-                        (if (instant) Modifier else Modifier.animateItem(fadeInSpec = null))
-                            .fillMaxWidth(),
+                TransferCard(
+                    model,
+                    task,
+                    list,
+                    if (instant) Modifier else Modifier.animateItem(fadeInSpec = null),
                 ) {
-                    // Collapse in place without retaining a second set of actions during exit.
-                    Column(
-                        (if (instant) Modifier else Modifier.animateContentSize(tween(210)))
-                            .padding(14.dp)
-                    ) {
-                        Transfer(
-                            model,
-                            task,
-                            if (task.id == list.currentId) list.batchLabel else null,
-                        ) {
-                            TransferActions(model, task) { deleting = task }
-                        }
-                    }
+                    deleting = task
                 }
             }
         }
@@ -365,6 +362,188 @@ fun Downloads(
             },
             dismissButton = { TextButton({ deleting = null }) { Text("Keep") } },
         )
+    }
+}
+
+@Composable
+private fun TransferCard(
+    model: AsterModel,
+    task: Task,
+    list: QueueStatus,
+    modifier: Modifier,
+    delete: () -> Unit,
+) {
+    val instant = LocalReducedMotion.current
+    val stage = task.stage
+    Surface(
+        shape = round,
+        color = if (stage == Stage.Failed) palette.error.copy(alpha = .07f) else glass,
+        border =
+            if (stage == Stage.Failed) BorderStroke(1.dp, palette.error.copy(alpha = .32f))
+            else glassEdge,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        // Collapse in place without retaining a second set of actions during exit.
+        Column(
+            (if (instant) Modifier else Modifier.animateContentSize(tween(210))).padding(14.dp)
+        ) {
+            Transfer(
+                model,
+                task,
+                if (task.id == list.currentId) list.batchLabel else null,
+            ) {
+                TransferActions(model, task, delete)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDetails(
+    model: AsterModel,
+    id: Long,
+    parent: Task?,
+    stats: PlaylistStats?,
+    list: QueueStatus,
+    mini: Boolean,
+    expanded: Set<PlaylistSection>,
+    toggle: (PlaylistSection) -> Unit,
+    delete: (Task) -> Unit,
+) {
+    val scroll = rememberLazyListState()
+    val instant = LocalReducedMotion.current
+    val sections =
+        PlaylistSection.entries.mapNotNull { section ->
+            val count = stats?.let(section.count) ?: 0
+            if (count == 0) return@mapNotNull null
+            val pages =
+                if (section in expanded)
+                    key(section) {
+                        remember(model, id, section) { model.children(id, section) }.visiblePages()
+                    }
+                else null
+            Triple(section, count, pages)
+        }
+    LazyColumn(
+        state = scroll,
+        contentPadding = PaddingValues(bottom = if (mini) 200.dp else 108.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "parent", contentType = "playlist") {
+            parent?.let { PlaylistCard(model, it, stats, null) }
+        }
+        sections.forEach { (section, count, pages) ->
+            stickyHeader(key = section.name, contentType = "section") { index ->
+                SectionHeader(
+                    section,
+                    count,
+                    pages != null,
+                    if (instant) Modifier else Modifier.animateItem(),
+                    toggle = {
+                        if (pages != null && scroll.firstVisibleItemIndex > index)
+                            scroll.requestScrollToItem(index)
+                        toggle(section)
+                    },
+                    restart = { model.restartChildren(id, section) },
+                )
+            }
+            if (pages == null) return@forEach
+            val states = pages.loadState
+            // Section pagers refresh independently. Scope keys for both moving rows and
+            // placeholders.
+            items(
+                count = count,
+                key = { index ->
+                    val task = if (index < pages.itemCount) pages.peek(index) else null
+                    task?.let { "$section-${it.id}" } ?: "$section-placeholder-$index"
+                },
+                contentType = { "transfer" },
+            ) { index ->
+                val task = if (index < pages.itemCount) pages[index] else null
+                if (task != null) {
+                    TransferCard(
+                        model,
+                        task,
+                        list,
+                        if (instant) Modifier
+                        else
+                            Modifier.animateItem(
+                                fadeInSpec = tween(150),
+                                placementSpec = tween(210),
+                                fadeOutSpec = tween(120),
+                            ),
+                    ) {
+                        delete(task)
+                    }
+                } else if (states.hasError) {
+                    TextButton(pages::retry, Modifier.height(84.dp)) { Text("Retry loading") }
+                } else
+                    Spacer(
+                        Modifier.fillMaxWidth()
+                            .height(84.dp)
+                            .background(palette.surfaceContainer, round)
+                    )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    section: PlaylistSection,
+    count: Int,
+    expanded: Boolean,
+    modifier: Modifier,
+    toggle: () -> Unit,
+    restart: () -> Unit,
+) {
+    val accent =
+        when (section) {
+            PlaylistSection.Failed -> palette.error
+            PlaylistSection.Downloading -> palette.primary
+            else -> palette.onSurfaceVariant
+        }
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = round,
+        color = glass.compositeOver(palette.background),
+        border = glassEdge,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f)
+                    .clickable(onClick = toggle)
+                    .semantics {
+                        heading()
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    }
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ExpandArrow(expanded)
+                Text(section.name, Modifier.weight(1f), style = asterType.titleSmall)
+                Surface(shape = round, color = accent.copy(alpha = .1f)) {
+                    Text(
+                        count.toString(),
+                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        color = accent,
+                        style = asterType.labelMedium,
+                    )
+                }
+            }
+            if (section == PlaylistSection.Failed || section == PlaylistSection.Paused) {
+                val failed = section == PlaylistSection.Failed
+                IconButton(restart) {
+                    Icon(
+                        if (failed) Icons.Outlined.Refresh else Icons.Outlined.PlayArrow,
+                        if (failed) "Retry all failed downloads" else "Resume all paused downloads",
+                        tint = accent,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -418,6 +597,7 @@ private fun QueueOptions(model: AsterModel, task: Task, dismiss: () -> Unit) {
                 Stage.Paused ->
                     SheetRow("Resume", Icons.Outlined.PlayArrow) { change(Stage.Queued) }
                 Stage.Cancelled,
+                Stage.Skipped,
                 Stage.Failed -> SheetRow("Retry", Icons.Outlined.Refresh) { change(Stage.Queued) }
                 else -> SheetRow("Download again", Icons.Outlined.Refresh) { change(Stage.Queued) }
             }
@@ -531,7 +711,10 @@ private fun PlaylistCard(
                             Stage.Queued -> "Playlist queued"
                             Stage.Paused -> "Discovery paused"
                             Stage.Cancelled -> "Cancelled"
-                            else -> "Playlist · ${stats?.total?:parent.cursor} videos"
+                            else ->
+                                if (open == null && stats != null)
+                                    "${stats.done} of ${stats.total} downloaded"
+                                else "Playlist · ${stats?.total?:parent.cursor} videos"
                         }
                     Text(
                         label,
@@ -549,7 +732,7 @@ private fun PlaylistCard(
                     (stats.done + stats.skipped).toFloat() / stats.total,
                     downloadBar,
                 )
-            if (stats != null)
+            if (stats != null && open != null)
                 Text(
                     buildList {
                             add("${stats.done} downloaded")
@@ -563,9 +746,10 @@ private fun PlaylistCard(
                     style = asterType.bodySmall,
                     color = palette.onSurfaceVariant,
                 )
-            if (active || paused || failed)
+            val retry = failed && (open != null || parent.stage == Stage.Failed)
+            if (active || paused || retry)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (failed)
+                    if (retry)
                         TextButton({ model.controlPlaylist(parent, Stage.Failed) }) {
                             Text("Retry")
                         }
