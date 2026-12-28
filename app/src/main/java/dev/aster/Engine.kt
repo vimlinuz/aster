@@ -109,16 +109,6 @@ class YtDlpEngine(private val context: Context) : Engine {
             )
         builder.environment()["LD_LIBRARY_PATH"] =
             mediaLibraries(File(context.noBackupFilesDir, "youtubedl-android"))
-        // The packaged Media NDK stub cannot create encoders. Load Android’s implementation
-        // and its matching liblzma before the bundled libraries for hardware encoding only.
-        if ("h264_mediacodec" in args) {
-            val system = if (android.os.Process.is64Bit()) "/system/lib64" else "/system/lib"
-            val ndk = File(system, "libmediandk.so")
-            val lzma = File(system, "liblzma.so")
-            if (ndk.isFile)
-                builder.environment()["LD_PRELOAD"] =
-                    listOf(lzma, ndk).filter { it.isFile }.joinToString(":")
-        }
         return builder.redirectErrorStream(true)
     }
 

@@ -48,6 +48,10 @@ internal class Conversions(private val app: Aster) {
     @Volatile private var cancelled = false
     @Volatile private var process: Process? = null
     private val hardwareAvc by lazy {
+        // This wrapper bundles a Media NDK stub. Mixing it with system libraries can
+        // abort the encoder. Only use MediaCodec when FFmpeg resolves Android’s own NDK.
+        val libraries = File(app.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        if (File(libraries, "libmediandk.so").exists()) return@lazy false
         runCatching {
                 android.media
                     .MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
