@@ -33,6 +33,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -46,7 +47,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
@@ -860,12 +860,7 @@ private fun LinkScreen(
                                     .background(glass, round),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    painterResource(R.drawable.aster_mark),
-                                    null,
-                                    Modifier.size(38.dp),
-                                    tint = palette.onSurface.copy(alpha = .15f),
-                                )
+                                GlassLogo(Modifier.size(52.dp).clip(CircleShape))
                             }
                             listOf(.56f, 1f, .75f, 1f).forEachIndexed { i, width ->
                                 Spacer(

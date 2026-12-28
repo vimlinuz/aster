@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -20,7 +21,6 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun HomeArtwork() {
-    val dark = darkSurface
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val drift = remember { Animatable(0f) }
     val floating = !LocalReducedMotion.current && lifecycle == Lifecycle.State.RESUMED
@@ -34,26 +34,8 @@ internal fun HomeArtwork() {
             drift.animateTo(0f, tween(2200))
         }
     }
-    val lighting =
-        remember(dark) {
-            val matrix = ColorMatrix()
-            if (dark) {
-                // Fade the pale studio backdrop to transparent while retaining the glass edges.
-                for (channel in 0..2) matrix[3, channel] = -1.8f
-                matrix[3, 3] = 0f
-                matrix[3, 4] = 1296f
-            } else {
-                for (channel in 0..2) {
-                    matrix[channel, channel] = 1.04f * 1.04f
-                    matrix[channel, 4] = -5.1f
-                }
-            }
-            ColorFilter.colorMatrix(matrix)
-        }
-    Image(
-        painterResource(R.drawable.home_glass),
-        contentDescription = null,
-        colorFilter = lighting,
+    GlassLogo(
+        contentScale = ContentScale.Fit,
         modifier =
             Modifier.size(220.dp, 180.dp)
                 .graphicsLayer {
@@ -75,5 +57,33 @@ internal fun HomeArtwork() {
                         }
                     }
                 },
+    )
+}
+
+@Composable
+internal fun GlassLogo(modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
+    val dark = darkSurface
+    val lighting =
+        remember(dark) {
+            val matrix = ColorMatrix()
+            if (dark) {
+                // Fade the pale studio backdrop to transparent while retaining the glass edges.
+                for (channel in 0..2) matrix[3, channel] = -1.8f
+                matrix[3, 3] = 0f
+                matrix[3, 4] = 1296f
+            } else {
+                for (channel in 0..2) {
+                    matrix[channel, channel] = 1.04f * 1.04f
+                    matrix[channel, 4] = -5.1f
+                }
+            }
+            ColorFilter.colorMatrix(matrix)
+        }
+    Image(
+        painterResource(R.drawable.home_glass),
+        contentDescription = null,
+        colorFilter = lighting,
+        modifier = modifier,
+        contentScale = contentScale,
     )
 }

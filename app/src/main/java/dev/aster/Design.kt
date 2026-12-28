@@ -20,15 +20,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
@@ -191,30 +188,8 @@ fun Header(title: String, brand: Boolean = false, actions: @Composable () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (brand) {
-            val dark = darkSurface
-            val contrast =
-                remember(dark) {
-                    if (dark) null
-                    else {
-                        val matrix = ColorMatrix()
-                        // Keep the porcelain background while giving fine edges more contrast.
-                        for (channel in 0..2) {
-                            matrix[channel, channel] = 1.7f
-                            matrix[channel, 4] = -168f
-                        }
-                        ColorFilter.colorMatrix(matrix)
-                    }
-                }
             Surface(shape = CircleShape, color = glass, border = glassEdge) {
-                Image(
-                    painterResource(
-                        if (dark) R.drawable.home_glass_dark else R.drawable.home_glass
-                    ),
-                    null,
-                    Modifier.size(36.dp),
-                    colorFilter = contrast,
-                    contentScale = ContentScale.Crop,
-                )
+                GlassLogo(Modifier.size(36.dp))
             }
             Spacer(Modifier.width(12.dp))
         }
