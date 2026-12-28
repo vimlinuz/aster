@@ -107,6 +107,22 @@ with tempfile.TemporaryDirectory() as directory:
     )
     original = root / "fixture.m4a"
     run("ffmpeg", "-v", "error", "-i", source, "-vn", "-c:a", "copy", original)
+    cover = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            source,
+            "-frames:v",
+            "1",
+            "-threads",
+            "1",
+            "-f",
+            "mjpeg",
+            "-",
+        ]
+    )
     data = source.read_bytes()
     (root / "video.mp4.part").write_bytes(data[:8192])
     resumed = threading.Event()
@@ -119,6 +135,13 @@ with tempfile.TemporaryDirectory() as directory:
 
     class Fixture(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/cover.jpg":
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(cover)))
+                self.end_headers()
+                self.wfile.write(cover)
+                return
             if self.path == "/fixture.m4a":
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/mp4")
@@ -224,11 +247,111 @@ with tempfile.TemporaryDirectory() as directory:
             "--no-playlist",
             "--playlist-items",
             "1",
-            "--embed-metadata",
-            "--embed-thumbnail",
-            "--convert-thumbnails",
-            "jpg",
         ]
+        # Use only synthetic data to check independent tags, chapters and exports.
+        info = root / "input.json"
+        info.write_text(
+            json.dumps(
+                dict(
+                    thumbnail=link.replace("fixture.mp4", "cover.jpg"),
+                    id="local",
+                    title="Local fixture",
+                    uploader="Test artist",
+                    album="Test album",
+                    description="Test description",
+                    url=link,
+                    webpage_url=link,
+                    ext="mp4",
+                    extractor="generic",
+                    extractor_key="Generic",
+                    duration=2,
+                    chapters=[dict(start_time=0, end_time=2, title="First chapter")],
+                    subtitles={
+                        "en": [
+                            dict(
+                                ext="vtt",
+                                data="WEBVTT\n\n00:00.000 --> 00:01.000\nTest\n",
+                            )
+                        ]
+                    },
+                )
+            )
+        )
+        for name, fields in [("title", "title,json"), ("album", "album,description")]:
+            flags = (
+                [
+                    "--no-embed-chapters",
+                    "--write-subs",
+                    "--sub-format",
+                    "vtt/best",
+                    "--convert-subs",
+                    "vtt",
+                ]
+                if name == "title"
+                else [
+                    "--embed-chapters",
+                    "--write-thumbnail",
+                    "--embed-thumbnail",
+                    "--convert-thumbnails",
+                    "jpg",
+                ]
+            )
+            run(
+                *common,
+                "--embed-metadata",
+                "--no-embed-info-json",
+                "--extractor-args",
+                f"aster:fields={fields}",
+                *flags,
+                "--load-info-json",
+                info,
+                "-o",
+                root / f"{name}.%(ext)s",
+            )
+            probe = json.loads(
+                subprocess.check_output(
+                    [
+                        "ffprobe",
+                        "-v",
+                        "error",
+                        "-of",
+                        "json",
+                        "-show_chapters",
+                        "-show_format",
+                        root / f"{name}.mp4",
+                    ]
+                )
+            )
+            tags = probe["format"]["tags"]
+            if name == "title":
+                assert (
+                    tags["title"] == "Local fixture" and tags["artist"] == "Test artist"
+                ), tags
+                assert (
+                    "description" not in tags
+                    and "album" not in tags
+                    and not probe["chapters"]
+                ), probe
+                assert (root / "title.en.vtt").read_text().startswith("WEBVTT")
+                exported = json.loads((root / "title.info.json").read_text())
+                assert (
+                    exported["album"] == "Test album"
+                    and "url" not in exported
+                    and "formats" not in exported
+                )
+            else:
+                assert (
+                    tags["album"] == "Test album"
+                    and tags["description"] == "Test description"
+                ), tags
+                assert (
+                    "title" not in tags
+                    and "artist" not in tags
+                    and len(probe["chapters"]) == 1
+                ), probe
+                assert not (root / "album.info.json").exists()
+                assert (root / "album.jpg").read_bytes() == cover
+                assert "mjpeg" in codecs(root / "album.mp4")
         run(
             *common,
             "-f",

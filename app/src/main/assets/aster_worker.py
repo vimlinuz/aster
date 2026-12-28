@@ -28,7 +28,7 @@ class Session(YoutubeDL):
         ):
             return
         # Caption URLs and storyboards can dwarf the actual media formats.
-        # Aster never requests them. Don't materialize lazy playlist entries.
+        # Subtitle jobs bypass this cache. Don't materialize lazy playlist entries.
         media = {
             k: v
             for k, v in info.items()
@@ -155,7 +155,7 @@ def run(job):
         ydl.add_post_processor(gate, when="before_dl")
         try:
             expiry, data = cache.get(link, (0, None))
-            if expiry > time.monotonic():
+            if expiry > time.monotonic() and not options.get("writesubtitles"):
                 # A cache hit must not extend the lifetime of signed stream URLs.
                 print("Aster: cached formats")
                 try:
