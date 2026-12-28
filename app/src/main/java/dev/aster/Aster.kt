@@ -23,7 +23,7 @@ val rateLimit = intPreferencesKey("rate")
 class Aster : Application() {
     val queue by lazy {
         Room.databaseBuilder(this, AsterDatabase::class.java, "aster.db")
-            .addMigrations(upgradeQueue, indexQueue, playlistQueue)
+            .addMigrations(upgradeQueue, indexQueue, playlistQueue, metadataQueue)
             .build()
             .queue()
     }

@@ -22,7 +22,8 @@ data class Task(
     val artwork: String? = null,
     val format: String? = null,
     val quality: Int? = null,
-    val embed: Boolean? = null,
+    val embed: Boolean? = null, // Legacy queue rows
+    val metadata: Int? = null,
     val subfolder: String? = null,
     // A non-null cursor identifies a playlist header, never a downloadable file.
     val cursor: Int? = null,
@@ -272,7 +273,7 @@ abstract class Queue {
     }
 }
 
-@Database(entities = [Task::class, Archive::class], version = 4, exportSchema = false)
+@Database(entities = [Task::class, Archive::class], version = 5, exportSchema = false)
 abstract class AsterDatabase : RoomDatabase() {
     abstract fun queue(): Queue
 }
@@ -325,6 +326,13 @@ val playlistQueue =
             db.execSQL("ALTER TABLE Task ADD COLUMN cursor INTEGER")
             db.execSQL("ALTER TABLE Task ADD COLUMN parentId INTEGER")
             db.execSQL("CREATE INDEX index_Task_parentId ON Task(parentId)")
+        }
+    }
+
+val metadataQueue =
+    object : androidx.room.migration.Migration(4, 5) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE Task ADD COLUMN metadata INTEGER")
         }
     }
 

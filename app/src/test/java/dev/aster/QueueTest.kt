@@ -101,13 +101,19 @@ class QueueTest {
         }
         val db =
             Room.databaseBuilder(context, AsterDatabase::class.java, "legacy.db")
-                .addMigrations(upgradeQueue, indexQueue, playlistQueue)
+                .addMigrations(upgradeQueue, indexQueue, playlistQueue, metadataQueue)
                 .allowMainThreadQueries()
                 .build()
         val queue = db.queue()
         assertEquals(row, queue.next())
         val configured =
-            row.copy(id = 2, format = "m4a", quality = 192, embed = false, subfolder = "Test")
+            row.copy(
+                id = 2,
+                format = "m4a",
+                quality = 192,
+                metadata = MetadataOption.Album.bit,
+                subfolder = "Test",
+            )
         queue.insert(listOf(configured))
         queue.pauseAll()
         assertNull(queue.next())
@@ -204,7 +210,10 @@ class QueueTest {
     fun discoverySurvivesRestartAndRejectsStaleWrites() = runBlocking {
         val db = open()
         val q = db.queue()
-        q.addPlaylist(row.copy(cursor = 0, subfolder = "Mix"), emptyList())
+        q.addPlaylist(
+            row.copy(cursor = 0, subfolder = "Mix", metadata = MetadataOption.Json.bit),
+            emptyList(),
+        )
         val parent = requireNotNull(q.nextPlaylist())
         assertNull(q.next())
         val first = Entry("Song", "https://example.org/song", "site:song")
@@ -213,6 +222,7 @@ class QueueTest {
         assertFalse(q.append(parent, 0, listOf(first)))
         val song = requireNotNull(q.next())
         assertEquals("001 Song", song.title)
+        assertEquals(MetadataOption.Json.bit, song.downloadMetadata)
         assertEquals(parent.id, song.parentId)
         q.complete(song, "content://song")
         assertNull(q.next())
