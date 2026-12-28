@@ -234,69 +234,64 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                 }
             }
             item {
-                Surface(shape = round, color = glass, border = glassEdge) {
-                    Column(
-                        Modifier.padding(horizontal = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Setting(
-                            Icons.Outlined.Tune,
-                            "Advanced options",
-                            if (expanded) ""
-                            else if (audio) "Sample rate, channels, metadata"
-                            else "Codecs, frame rate, audio",
-                            { expanded = !expanded },
-                        ) {
-                            ExpandArrow(expanded)
-                        }
-                        Reveal(expanded) {
-                            if (audio) {
-                                if (format != "opus")
-                                    Choices(
-                                        "Sample rate",
-                                        listOf(0, 44100, 48000),
-                                        hz,
-                                        { if (it == 0) "Auto" else "$it Hz" },
-                                    ) {
-                                        hz = it
-                                    }
-                                Choices(
-                                    "Channels",
-                                    listOf(0, 1, 2),
-                                    channels,
-                                    { listOf("Auto", "Mono", "Stereo")[it] },
-                                ) {
-                                    channels = it
-                                }
-                            } else {
-                                Choices(
-                                    "Video codec",
-                                    listOf("Auto") + videoCodecs(format),
-                                    videoCodec,
-                                ) {
-                                    videoCodec = it
-                                }
-                                Choices(
-                                    "Frame rate",
-                                    listOf(0, 24, 30, 60),
-                                    fps,
-                                    { if (it == 0) "Original" else "$it fps" },
-                                ) {
-                                    fps = it
-                                }
-                                CheckRow("Remove audio", mute) { mute = it }
-                                if (!mute)
-                                    Choices(
-                                        "Audio codec",
-                                        listOf("Auto") + audioCodecs(format),
-                                        audioCodec,
-                                    ) {
-                                        audioCodec = it
-                                    }
+                AdvancedOptions(
+                    scroll,
+                    if (!audio) "Codecs, frame rate, audio"
+                    else if (format == "opus") "Channels, metadata"
+                    else "Sample rate, channels, metadata",
+                    expanded,
+                    { expanded = !expanded },
+                ) {
+                    if (audio) {
+                        if (format != "opus")
+                            Choices(
+                                "Sample rate",
+                                listOf(0, 44100, 48000),
+                                hz,
+                                { if (it == 0) "Auto" else "$it Hz" },
+                            ) {
+                                hz = it
                             }
-                            CheckRow("Keep metadata and supported cover art", tags) { tags = it }
+                        Choices(
+                            "Channels",
+                            listOf(0, 1, 2),
+                            channels,
+                            { listOf("Auto", "Mono", "Stereo")[it] },
+                        ) {
+                            channels = it
                         }
-                        HorizontalDivider(color = palette.outlineVariant)
+                    } else {
+                        Choices(
+                            "Video codec",
+                            listOf("Auto") + videoCodecs(format),
+                            videoCodec,
+                        ) {
+                            videoCodec = it
+                        }
+                        Choices(
+                            "Frame rate",
+                            listOf(0, 24, 30, 60),
+                            fps,
+                            { if (it == 0) "Original" else "$it fps" },
+                        ) {
+                            fps = it
+                        }
+                        CheckRow("Remove audio", mute) { mute = it }
+                        if (!mute)
+                            Choices(
+                                "Audio codec",
+                                listOf("Auto") + audioCodecs(format),
+                                audioCodec,
+                            ) {
+                                audioCodec = it
+                            }
+                    }
+                    CheckRow("Keep metadata and supported cover art", tags) { tags = it }
+                }
+            }
+            item {
+                Surface(shape = round, color = glass, border = glassEdge) {
+                    Column(Modifier.padding(horizontal = 14.dp)) {
                         Setting(
                             Icons.Outlined.Folder,
                             "Save location",
