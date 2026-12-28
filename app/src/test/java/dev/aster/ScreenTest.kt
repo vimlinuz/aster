@@ -358,15 +358,31 @@ class ScreenTest {
                 settled()
             } while (!visible(label))
         }
+        fun expand(label: String) {
+            val heading =
+                compose.semanticsOwner.getAllSemanticsNodes(true).single { node ->
+                    node.config.contains(SemanticsProperties.Heading) &&
+                        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } ==
+                            true
+                }
+            check(heading.config[SemanticsActions.OnClick].action!!.invoke())
+        }
         awaitRow("Cancelled")
         check(!visible(first.title))
-        runBlocking { queue.update(first.copy(stage = Stage.Downloading)) }
+        runBlocking { queue.update(first.copy(stage = Stage.Downloading, percent = 43)) }
         awaitRow("Downloading")
         awaitRow(first.title)
         runBlocking { queue.transition(first.id, Stage.Failed, "Disconnected") }
         awaitRow("Failed")
         settled()
         check(!visible("Downloading") && !visible(first.title))
+        expand("Failed")
+        awaitRow(first.title)
+        for (themeName in listOf("Light", "Dark")) {
+            applyTheme(themeName)
+            settled()
+            check(visible(first.title) && visible("Disconnected") && visible("Retry"))
+        }
         runBlocking { queue.cancelBatch(first.batch) }
         val cleared = System.nanoTime() + Duration.ofSeconds(5).toNanos()
         while (visible("Failed")) {
@@ -374,14 +390,7 @@ class ScreenTest {
             settled()
         }
         settled()
-        val cancelled =
-            compose.semanticsOwner.getAllSemanticsNodes(true).single { node ->
-                node.config.contains(SemanticsProperties.Heading) &&
-                    node.config.getOrNull(SemanticsProperties.Text)?.any {
-                        it.text == "Cancelled"
-                    } == true
-            }
-        check(cancelled.config[SemanticsActions.OnClick].action!!.invoke())
+        expand("Cancelled")
         awaitRow(first.title)
         activity.onBackPressedDispatcher.onBackPressed()
         settled()
@@ -393,7 +402,6 @@ class ScreenTest {
             settled()
             tap(302f, 268f)
         } while (inspector().size == baseWindows)
-        applyTheme("Dark")
         // Remove the first cancelled entry without touching the rest of the group.
         tap(124f, 744f, inspector().last())
         check(inspector().size == baseWindows)
