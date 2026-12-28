@@ -22,14 +22,13 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
@@ -139,14 +138,14 @@ val glass
 val glassEdge
     @Composable get() = BorderStroke(1.dp, Color.White.copy(alpha = if (darkSurface) .12f else .7f))
 
-fun Modifier.ambient(dark: Boolean) = drawWithCache {
+fun Modifier.ambient(dark: Boolean, base: Color? = null) = drawWithCache {
     // These soft gradients have no fine detail. Rasterize once per size/theme change.
     val pixels =
         IntSize(
             (size.width / 4).toInt().coerceAtLeast(1),
             (size.height / 4).toInt().coerceAtLeast(1),
         )
-    val backdrop = ImageBitmap(pixels.width, pixels.height)
+    val backdrop = ImageBitmap(pixels.width, pixels.height, hasAlpha = base == null)
     fun pool(x: Float, y: Float, core: Color, edge: Color) =
         Brush.radialGradient(
             0f to core,
@@ -177,6 +176,7 @@ fun Modifier.ambient(dark: Boolean) = drawWithCache {
             if (dark) Color(0x0a4285f4) else Color(0x0867e8f9),
         )
     CanvasDrawScope().draw(this, layoutDirection, Canvas(backdrop), pixels.toSize()) {
+        if (base != null) drawRect(base)
         drawRect(peach)
         drawRect(violet)
         drawRect(blue)
@@ -207,13 +207,12 @@ fun Header(title: String, brand: Boolean = false, actions: @Composable () -> Uni
                 }
             Surface(shape = CircleShape, color = glass, border = glassEdge) {
                 Image(
-                    ImageBitmap.imageResource(
+                    painterResource(
                         if (dark) R.drawable.home_glass_dark else R.drawable.home_glass
                     ),
                     null,
                     Modifier.size(36.dp),
                     colorFilter = contrast,
-                    filterQuality = FilterQuality.Medium,
                     contentScale = ContentScale.Crop,
                 )
             }
@@ -255,6 +254,9 @@ fun Artwork(url: String?, modifier: Modifier, radius: Int = 10, mode: Mode = Mod
                 remember(url, context, instant) {
                     ImageRequest.Builder(context)
                         .data(url)
+                        // AsyncImage resolves the actual card bounds. Reuse a larger
+                        // cached decode for smaller thumbnails of the same media.
+                        .precision(coil.size.Precision.INEXACT)
                         .crossfade(if (instant) 0 else 180)
                         .build()
                 }
