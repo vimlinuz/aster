@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 
+private val downloadBar = Modifier.fillMaxWidth().height(3.dp)
+
 @Composable
 fun Transfer(
     model: AsterModel,
@@ -98,16 +100,15 @@ fun Transfer(
         if (!stage.active || small) actions()
     }
     if (stage.active) {
-        Spacer(Modifier.height(12.dp))
-        val bar = Modifier.fillMaxWidth().height(6.dp)
+        Spacer(Modifier.height(8.dp))
         if (task.percent < 0) {
             val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-            if (state.isAtLeast(Lifecycle.State.STARTED)) LinearProgressIndicator(bar)
-            else Spacer(bar)
-        } else SmoothProgress(task.percent / 100f, bar)
+            if (state.isAtLeast(Lifecycle.State.STARTED)) LinearProgressIndicator(downloadBar)
+            else Spacer(downloadBar)
+        } else SmoothProgress(task.percent / 100f, downloadBar)
         if (!small) {
             Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -509,7 +510,7 @@ private fun PlaylistCard(
                     else Modifier
                 )
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (active || paused) 8.dp else 10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -542,11 +543,11 @@ private fun PlaylistCard(
                 }
                 if (open != null) Icon(Icons.Outlined.ChevronRight, "View videos")
             }
-            if (discovering) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (discovering) LinearProgressIndicator(downloadBar)
             else if (stats != null && stats.total > 0 && (active || paused))
                 SmoothProgress(
                     (stats.done + stats.skipped).toFloat() / stats.total,
-                    Modifier.fillMaxWidth(),
+                    downloadBar,
                 )
             if (stats != null)
                 Text(
