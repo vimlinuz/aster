@@ -249,7 +249,7 @@ fun Configuration(
                     IconButton({ confirm(true) }) {
                         Icon(Icons.Outlined.AddToQueue, "Add to queue")
                     }
-                    Button(
+                    ActionButton(
                         { confirm(false) },
                         Modifier.heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
@@ -420,7 +420,7 @@ fun ColumnScope.Playlist(
                 style = asterType.labelMedium,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Button(
+            ActionButton(
                 next,
                 enabled = selected.isNotEmpty(),
                 modifier = Modifier.heightIn(min = 48.dp),

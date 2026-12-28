@@ -10,6 +10,7 @@ import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -113,50 +114,77 @@ internal fun Screens(model: AsterModel) {
             if (amoled) base.copy(background = Color.Black, surface = Color.Black) else base
         }
     BackHandler(page != 0) { model.page.value = 0 }
-    MaterialTheme(
-        colorScheme = colors,
-        typography = asterType,
-    ) {
-        Surface(Modifier.fillMaxSize()) {
-            Box(
-                remember(amoled, dynamic, dark) {
-                        if (amoled || dynamic) Modifier else Modifier.ambient(dark)
+    val instant = prefs[reduceMotion] == true
+    CompositionLocalProvider(LocalReducedMotion provides instant) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = asterType,
+        ) {
+            Surface(Modifier.fillMaxSize()) {
+                Box(
+                    remember(amoled, dynamic, dark) {
+                            if (amoled || dynamic) Modifier else Modifier.ambient(dark)
+                        }
+                        .safeDrawingPadding(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    var playlist by rememberSaveable(page) { mutableStateOf(false) }
+                    val active by model.activeTask.collectAsStateWithLifecycle(null)
+                    val mini = active.takeIf {
+                        page != 1 && !playlist && !WindowInsets.isImeVisible
                     }
-                    .safeDrawingPadding(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                var playlist by rememberSaveable(page) { mutableStateOf(false) }
-                val active by model.activeTask.collectAsStateWithLifecycle(null)
-                val mini = active.takeIf { page != 1 && !playlist && !WindowInsets.isImeVisible }
-                val instant = prefs[reduceMotion] == true
-                TabHost(page, instant) { destination ->
-                    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                        when (destination) {
-                            0 ->
-                                Home(model, prefs[defaultVideo] == true, playlist, mini != null) {
-                                    playlist = it
-                                }
-                            1 -> Downloads(model)
-                            2 -> ConvertPage(model, mini != null)
-                            3 -> Downloads(model, history = true, mini = mini != null)
-                            4 -> Settings(model, prefs, mini != null)
+                    TabHost(page, instant) { destination ->
+                        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                            when (destination) {
+                                0 ->
+                                    Home(
+                                        model,
+                                        prefs[defaultVideo] == true,
+                                        playlist,
+                                        mini != null,
+                                    ) {
+                                        playlist = it
+                                    }
+                                1 -> Downloads(model)
+                                2 -> ConvertPage(model, mini != null)
+                                3 -> Downloads(model, history = true, mini = mini != null)
+                                4 -> Settings(model, prefs, mini != null)
+                            }
                         }
                     }
-                }
-                if (!playlist && !WindowInsets.isImeVisible) {
-                    if (mini != null)
-                        ActiveIndicator(
-                            model,
-                            mini,
+                    AnimatedContent(
+                        mini,
+                        modifier =
                             Modifier.align(Alignment.BottomCenter)
                                 .padding(start = 20.dp, end = 20.dp, bottom = 84.dp),
-                        )
-                    Dock(
-                        page,
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
-                        instant,
+                        contentKey = { it != null },
+                        transitionSpec = {
+                            if (instant)
+                                (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                            else
+                                ((slideInVertically(spring(.82f, 500f)) { it } +
+                                        fadeIn(tween(160))) togetherWith
+                                        (slideOutVertically(tween(180)) { it } +
+                                            fadeOut(tween(140))))
+                                    .using(null)
+                        },
+                        label = "Active download",
+                    ) { row ->
+                        if (row != null) ActiveIndicator(model, row, Modifier)
+                    }
+                    AnimatedVisibility(
+                        !playlist && !WindowInsets.isImeVisible,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter =
+                            if (instant) EnterTransition.None
+                            else slideInVertically(tween(220)) { it } + fadeIn(tween(150)),
+                        exit =
+                            if (instant) ExitTransition.None
+                            else slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
                     ) {
-                        model.page.value = it
+                        Dock(page, Modifier.padding(bottom = 14.dp), instant) {
+                            model.page.value = it
+                        }
                     }
                 }
             }
@@ -412,53 +440,58 @@ private fun ColumnScope.Home(
         configure = false
         showPlaylist(true)
     }
-    if (media != null && playlist) {
-        var failed by remember(url) { mutableStateOf(false) }
-        if (picking && !selection.complete && !failed) {
-            LaunchedEffect(url) { if (!model.selectVideos(url)) failed = true }
-        }
-        Playlist(
-            model,
-            media,
-            mode,
-            selected,
-            { if (picking) model.chooseVideos(it) else initialSelection = it },
-            skip,
-            { skip = it },
-            { showPlaylist(false) },
-            {
-                if (picking) model.chooseVideos(selected)
-                configure = true
-            },
-            loading = picking && !selection.complete && !failed,
-            failed = failed,
-            retry = { failed = false },
-        )
-    } else {
-        LinkScreen(model, url, status, media, mini) {
-            if (media != null) {
-                PreviewCard(
-                    media,
-                    url,
-                    mode,
-                    { mode = it },
-                    selected.size,
-                    ::selectVideos,
-                    { configure = true },
-                ) {
-                    if (prefs[askLocation] == true) configure = true
-                    else
-                        submit(
-                            DownloadConfig(
-                                mode,
-                                mode.defaultFormat,
-                                0,
-                                prefs[mode.folderKey()].orEmpty(),
-                                media.title,
-                                prefs[embedTags] != false,
-                                false,
+    val linkScroll = rememberScrollState()
+    PlaylistNavigation(media != null && playlist, { it }) { selecting ->
+        if (selecting) {
+            val source = preview ?: return@PlaylistNavigation
+            val selectingSummary = source.summary
+            var failed by remember(url) { mutableStateOf(false) }
+            if (playlist && selectingSummary && !selection.complete && !failed) {
+                LaunchedEffect(url) { if (!model.selectVideos(url)) failed = true }
+            }
+            Playlist(
+                model,
+                if (selectingSummary) source.copy(entries = selection.entries) else source,
+                mode,
+                if (selectingSummary) selection.selected else initialSelection,
+                { if (picking) model.chooseVideos(it) else initialSelection = it },
+                skip,
+                { skip = it },
+                { showPlaylist(false) },
+                {
+                    if (picking) model.chooseVideos(selected)
+                    configure = true
+                },
+                loading = picking && !selection.complete && !failed,
+                failed = failed,
+                retry = { failed = false },
+            )
+        } else {
+            LinkScreen(model, url, status, media, mini, linkScroll) {
+                if (media != null) {
+                    PreviewCard(
+                        media,
+                        url,
+                        mode,
+                        { mode = it },
+                        selected.size,
+                        ::selectVideos,
+                        { configure = true },
+                    ) {
+                        if (prefs[askLocation] == true) configure = true
+                        else
+                            submit(
+                                DownloadConfig(
+                                    mode,
+                                    mode.defaultFormat,
+                                    0,
+                                    prefs[mode.folderKey()].orEmpty(),
+                                    media.title,
+                                    prefs[embedTags] != false,
+                                    false,
+                                )
                             )
-                        )
+                    }
                 }
             }
         }
@@ -482,6 +515,7 @@ private fun LinkScreen(
     status: String,
     media: Preview?,
     mini: Boolean,
+    scroll: ScrollState,
     preview: @Composable () -> Unit,
 ) {
     val requester = remember { FocusRequester() }
@@ -505,7 +539,7 @@ private fun LinkScreen(
         val available = maxHeight
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .heightIn(min = available)
                 .padding(bottom = if (editing) 16.dp else if (mini) 188.dp else 92.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -614,7 +648,7 @@ private fun LinkScreen(
                     },
                 )
             if (empty) {
-                Button(
+                ActionButton(
                     ::paste,
                     Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 56.dp),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp),
@@ -773,7 +807,7 @@ private fun PreviewCard(
             color = palette.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
+            ActionButton(
                 download,
                 Modifier.weight(1f).heightIn(min = 56.dp),
                 enabled = media.summary || count > 0,

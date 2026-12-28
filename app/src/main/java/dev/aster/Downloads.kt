@@ -1,6 +1,8 @@
 package dev.aster
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -11,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
@@ -81,11 +84,11 @@ fun Transfer(
             )
         if (!stage.active || small) actions()
     }
-    if (stage.active) {
+    Reveal(stage.active) {
         Spacer(Modifier.height(12.dp))
         val bar = Modifier.fillMaxWidth().height(6.dp)
         if (task.percent < 0) LinearProgressIndicator(bar)
-        else LinearProgressIndicator({ task.percent / 100f }, bar)
+        else SmoothProgress(task.percent / 100f, bar)
         if (!small) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -131,47 +134,62 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
             mutableStateOf(if (history) DownloadFilter.Completed else DownloadFilter.All)
         }
     var detail by rememberSaveable(history) { mutableStateOf<Long?>(null) }
-    val parentId = detail
-    var header by remember(parentId) { mutableStateOf<Task?>(null) }
-    val stats by model.playlistStats.collectAsStateWithLifecycle(emptyMap())
-    val active = list.running || list.queued
-    if (parentId != null) {
-        LaunchedEffect(parentId) {
-            model.app.queue.observeTask(parentId).collect { parent ->
-                if (parent == null || parent.stage == Stage.Archived) detail = null
-                else header = parent
-            }
-        }
-        BackHandler { detail = null }
-        Row(Modifier.heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ detail = null }) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to downloads")
-            }
-            Text("Playlist", Modifier.weight(1f), style = asterType.titleLarge)
-            header?.let { PlaylistMenu(model, it, stats[it.batch]) }
-        }
-    } else
-        Header(if (history) "History" else "Downloads") {
-            if (!history) {
-                if (active)
-                    IconButton(model::pauseAll) {
-                        Icon(Icons.Outlined.PauseCircleOutline, "Pause all")
-                    }
-                else if (list.paused)
-                    IconButton(model::resumeAll) {
-                        Icon(Icons.Outlined.PlayCircleOutline, "Resume all")
-                    }
-            }
-        }
-    if (!history && list.running) QueueSpeed(model)
-    key(filter, parentId) {
-        val shown =
-            remember(model, filter, parentId) {
-                    if (parentId == null) model.downloads(filter) else model.children(parentId)
+    val overview = remember(model, filter) { model.downloads(filter) }.collectAsLazyPagingItems()
+    val overviewScroll = key(filter) { rememberLazyListState() }
+    var opened by remember { mutableStateOf<Task?>(null) }
+    BackHandler(detail != null) { detail = null }
+    PlaylistNavigation(detail, { it != null }) { parentId ->
+        var header by remember(parentId) { mutableStateOf(opened?.takeIf { it.id == parentId }) }
+        val stats by model.playlistStats.collectAsStateWithLifecycle(emptyMap())
+        val active = list.running || list.queued
+        if (parentId != null) {
+            LaunchedEffect(parentId) {
+                model.app.queue.observeTask(parentId).collect { parent ->
+                    if (parent == null || parent.stage == Stage.Archived) {
+                        if (detail == parentId) detail = null
+                    } else header = parent
                 }
-                .collectAsLazyPagingItems()
+            }
+
+            Row(Modifier.heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ detail = null }) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to downloads")
+                }
+                Text("Playlist", Modifier.weight(1f), style = asterType.titleLarge)
+                header?.let { PlaylistMenu(model, it, stats[it.batch]) }
+            }
+        } else
+            Header(if (history) "History" else "Downloads") {
+                if (!history) {
+                    if (active)
+                        IconButton(model::pauseAll) {
+                            Icon(Icons.Outlined.PauseCircleOutline, "Pause all")
+                        }
+                    else if (list.paused)
+                        IconButton(model::resumeAll) {
+                            Icon(Icons.Outlined.PlayCircleOutline, "Resume all")
+                        }
+                }
+            }
+        if (!history && list.running) QueueSpeed(model)
+        val shown =
+            if (parentId == null) overview
+            else remember(model, parentId) { model.children(parentId) }.collectAsLazyPagingItems()
         val states = shown.loadState
+        val instant = LocalReducedMotion.current
+        val filterFade = remember { Animatable(1f) }
+        var previousFilter by remember { mutableStateOf(filter) }
+        LaunchedEffect(filter, instant) {
+            val changed = previousFilter != filter
+            previousFilter = filter
+            if (changed && !instant) {
+                filterFade.snapTo(.5f)
+                filterFade.animateTo(1f, tween(180))
+            } else filterFade.snapTo(1f)
+        }
         LazyColumn(
+            state = if (parentId == null) overviewScroll else rememberLazyListState(),
+            modifier = Modifier.graphicsLayer { alpha = filterFade.value },
             contentPadding = PaddingValues(bottom = if (mini) 200.dp else 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -250,7 +268,12 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                     return@items
                 }
                 if (task.cursor != null) {
-                    PlaylistCard(model, task, stats[task.batch]) { detail = task.id }
+                    Box(if (instant) Modifier else Modifier.animateItem()) {
+                        PlaylistCard(model, task, stats[task.batch]) {
+                            opened = task
+                            detail = task.id
+                        }
+                    }
                     return@items
                 }
                 val stage = task.stage
@@ -261,7 +284,7 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                         if (stage == Stage.Failed)
                             BorderStroke(1.dp, palette.error.copy(alpha = .32f))
                         else glassEdge,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = (if (instant) Modifier else Modifier.animateItem()).fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Transfer(
@@ -471,8 +494,8 @@ private fun PlaylistCard(
             }
             if (discovering) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (stats != null && stats.total > 0 && (active || paused))
-                LinearProgressIndicator(
-                    { (stats.done + stats.skipped).toFloat() / stats.total },
+                SmoothProgress(
+                    (stats.done + stats.skipped).toFloat() / stats.total,
                     Modifier.fillMaxWidth(),
                 )
             if (stats != null)

@@ -304,7 +304,7 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                 }
             }
             item {
-                Button(
+                ActionButton(
                     {
                         val options =
                             Conversion(
