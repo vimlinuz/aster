@@ -105,6 +105,8 @@ with tempfile.TemporaryDirectory() as directory:
         "aac",
         source,
     )
+    original = root / "fixture.m4a"
+    run("ffmpeg", "-v", "error", "-i", source, "-vn", "-c:a", "copy", original)
     data = source.read_bytes()
     (root / "video.mp4.part").write_bytes(data[:8192])
     resumed = threading.Event()
@@ -117,6 +119,13 @@ with tempfile.TemporaryDirectory() as directory:
 
     class Fixture(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/fixture.m4a":
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mp4")
+                self.send_header("Content-Length", str(original.stat().st_size))
+                self.end_headers()
+                self.wfile.write(original.read_bytes())
+                return
             if self.path.startswith("/parallel"):
                 with events:
                     if self.path in started:
@@ -247,7 +256,10 @@ with tempfile.TemporaryDirectory() as directory:
         )
         # The same interpreter must release both gates and select formats afresh.
         # Pipe all jobs at once so a missing destination handshake fails on timeout.
-        requests = []
+        requests = [
+            json.dumps(dict(token="preview", prefetch=True, url=link, args=[])),
+            json.dumps(dict(token="repeat", prefetch=True, url=link, args=[])),
+        ]
         pending = root / ".pending-123-fixture.mp4"
         pending.touch()
         for index, target in enumerate(("mp4", "mp4", "mp3")):
@@ -299,6 +311,24 @@ with tempfile.TemporaryDirectory() as directory:
             )
             if target == "mp4":
                 requests.append(json.dumps(str(pending) if index == 0 else ""))
+        requests.append(
+            json.dumps(
+                dict(
+                    token="native",
+                    target="original",
+                    automatic=True,
+                    url=link.replace(".mp4", ".m4a"),
+                    args=[
+                        "--no-playlist",
+                        "-f",
+                        "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[ext=mp3]/bestaudio[ext=opus]",
+                        "-o",
+                        str(root / "native.%(ext)s"),
+                    ],
+                )
+            )
+        )
+        requests.append(json.dumps(""))
         log = subprocess.check_output(
             [sys.executable, "-u", worker, engine, plugins],
             input="\n".join(requests) + "\n",
@@ -307,13 +337,18 @@ with tempfile.TemporaryDirectory() as directory:
             stderr=subprocess.STDOUT,
         )
         assert (
-            log.count("ASTER_READY") == 1 and log.count("Aster: cached formats") == 2
+            log.count("ASTER_READY") == 1 and log.count("Aster: cached formats") == 3
         ), log
+        before, jobs = log.split("repeat prepared", 1)
+        assert "preview prepared" in before and "Aster: transferring" not in before, log
+        assert "Aster: cached formats" in jobs.split("job0 direct", 1)[0], log
         assert "job0 direct" in log and "job1 saved" in log and "job2 saved" in log, log
         assert (
             pending.read_bytes() == data and (root / "worker1.mp4").read_bytes() == data
         )
         assert codecs(root / "worker2.mp3") == ["mp3"]
+        assert "native saved" in log, log
+        assert (root / "native.m4a").read_bytes() == original.read_bytes()
         for slots in (2, 1):
             started.clear()
             transferring.clear()

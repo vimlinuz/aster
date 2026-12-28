@@ -18,22 +18,43 @@ cache = {}
 
 
 class Session(YoutubeDL):
-    def process_ie_result(self, ie_result, download=True, extra_info=None):
-        # Save the unselected formats, before yt-dlp mutates them for this request.
+    def remember_formats(self, info):
         if (
-            ie_result.get("_type", "video") == "video"
-            and ie_result.get("webpage_url") == self.link
-            and not ie_result.get("is_live")
-            and ie_result.get("formats")
+            not info
+            or info.get("_type", "video") != "video"
+            or info.get("is_live")
+            or info.get("live_status") in ("is_live", "is_upcoming", "post_live")
+            or not isinstance(info.get("formats"), (list, tuple))
         ):
-            try:
-                data = json.dumps(ie_result, allow_nan=False)
-                if len(data) <= 512_000:
-                    if len(cache) >= 4:
-                        cache.pop(next(iter(cache)))
-                    cache[self.link] = (time.monotonic() + 120, data)
-            except (TypeError, ValueError):
-                pass
+            return
+        # Caption URLs and storyboards can dwarf the actual media formats.
+        # Aster never requests them. Don't materialize lazy playlist entries.
+        media = {
+            k: v
+            for k, v in info.items()
+            if k
+            not in (
+                "subtitles",
+                "automatic_captions",
+                "comments",
+                "__post_extractor",
+            )
+        }
+        media["formats"] = [f for f in info["formats"] if f.get("protocol") != "mhtml"]
+        if not media["formats"]:
+            return
+        try:
+            data = json.dumps(media, allow_nan=False)
+        except (TypeError, ValueError):
+            return
+        if len(data) <= 512_000:
+            if len(cache) >= 4:
+                cache.pop(next(iter(cache)))
+            cache[self.link] = (time.monotonic() + 120, data)
+
+    def process_ie_result(self, ie_result, download=True, extra_info=None):
+        if ie_result.get("webpage_url") == self.link:
+            self.remember_formats(ie_result)
         return super().process_ie_result(ie_result, download, extra_info)
 
     def process_info(self, info):
@@ -93,6 +114,32 @@ class StaleFormats(Exception):
     pass
 
 
+def prefetch(job):
+    link = job["url"]
+    if cache.get(link, (0, None))[0] > time.monotonic():
+        return "prepared"
+    options = parse_options(
+        [
+            "--ignore-config",
+            "--no-cache-dir",
+            "--no-playlist",
+            "--socket-timeout",
+            "8",
+            "--extractor-retries",
+            "0",
+            *job["args"],
+        ]
+    ).ydl_opts
+    with Session(options) as ydl:
+        ydl.link = link
+        # Share the normal HTTP cooldown, but never acquire a transfer slot,
+        # follow a playlist, select a format, or start a media download.
+        AsterPipelinePP(ydl, speculative=True)
+        info = ydl.extract_info(link, download=False, process=False)
+        ydl.remember_formats(info)
+    return "prepared"
+
+
 def run(job):
     link = job["url"]
     options = parse_options(
@@ -141,7 +188,7 @@ for line in sys.stdin:
     job = json.loads(line)
     try:
         try:
-            status = run(job)
+            status = prefetch(job) if job.get("prefetch") else run(job)
         except StaleFormats:
             status = run(job)
     except (Exception, SystemExit) as error:

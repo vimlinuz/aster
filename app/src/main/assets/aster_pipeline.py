@@ -76,14 +76,17 @@ class _ProcessPP(PostProcessor):
 
 
 class AsterPipelinePP(PostProcessor):
-    def __init__(self, downloader, **kwargs):
+    def __init__(self, downloader, speculative=False, **kwargs):
         super().__init__(downloader)
+        self.speculative = speculative
         self.open_request = downloader.urlopen
         downloader.urlopen = self.request
 
     def request(self, req):
         for attempt in range(2):
             while delay := throttle():
+                if self.speculative:
+                    raise RuntimeError("Prefetch skipped during cooldown")
                 if delay > 1:
                     self.to_screen("Aster: rate limited")
                 time.sleep(delay)
@@ -94,7 +97,11 @@ class AsterPipelinePP(PostProcessor):
                     raise
                 throttle(error.response.headers.get("Retry-After"), rejected=True)
                 self.to_screen("Aster: rate limited")
-                if attempt or getattr(req, "method", "GET") not in ("GET", "HEAD"):
+                if (
+                    self.speculative
+                    or attempt
+                    or getattr(req, "method", "GET") not in ("GET", "HEAD")
+                ):
                     raise
                 error.close()
 
