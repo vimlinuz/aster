@@ -213,13 +213,10 @@ fun Configuration(
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
                         )
-                        Icon(
-                            if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                            null,
-                        )
+                        ExpandArrow(expanded)
                     }
                 }
-                if (expanded) CheckRow("Embed thumbnails and metadata", embed) { embed = it }
+                Reveal(expanded) { CheckRow("Embed thumbnails and metadata", embed) { embed = it } }
                 Spacer(Modifier.height(4.dp))
             }
             Surface(
@@ -318,8 +315,8 @@ fun ColumnScope.Playlist(
                     TextButton(retry) { Text("Retry") }
                 }
             }
-        if (options)
-            item {
+        item {
+            Reveal(options) {
                 TextField(
                     search,
                     { search = it },
@@ -331,7 +328,6 @@ fun ColumnScope.Playlist(
                     singleLine = true,
                 )
             }
-        item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(if (loading || failed) "Select loaded" else "Select all") {
                     select(selected + shown.filter { validUrl(entries[it].url) })
@@ -346,9 +342,7 @@ fun ColumnScope.Playlist(
                     }
                 if (options) Pill("Skip downloaded", skip) { onSkip(!skip) }
             }
-        }
-        if (options)
-            item {
+            Reveal(options) {
                 Text(
                     "Downloaded status uses the saved $mode folder. Final checks use your chosen mode and folder.",
                     style = MaterialTheme.typography.bodySmall,
@@ -360,6 +354,7 @@ fun ColumnScope.Playlist(
                     model.set(playlistFolders, it)
                 }
             }
+        }
         if (shown.isEmpty() && !loading && !failed) item { Text("No matching items") }
         items(shown, key = { it }) { i ->
             val entry = entries[i]

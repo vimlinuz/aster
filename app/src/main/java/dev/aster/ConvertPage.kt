@@ -4,6 +4,9 @@ import android.content.Intent
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
@@ -89,6 +92,7 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
         }
     }
     LaunchedEffect(busy) { if (busy) scroll.scrollToItem(0) }
+    val instant = LocalReducedMotion.current
     Header("Convert")
     LazyColumn(
         state = scroll,
@@ -105,11 +109,7 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                         Text(state.text, style = asterType.bodyMedium)
                         if (state.running) {
                             if (state.percent < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            else
-                                LinearProgressIndicator(
-                                    progress = { state.percent / 100f },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                            else SmoothProgress(state.percent / 100f)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (state.percent >= 0)
                                     Text("${state.percent}%", style = asterType.labelLarge)
@@ -127,7 +127,9 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                 Surface(
                     onClick = ::add,
                     enabled = !reading,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier =
+                        if (instant) Modifier.fillMaxWidth()
+                        else Modifier.fillMaxWidth().animateContentSize(tween(210)),
                     shape = round,
                     color = glass,
                     border = glassEdge,
@@ -161,7 +163,10 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                 }
             }
             items(files, key = { it.uri.toString() }) { file ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    if (instant) Modifier else Modifier.animateItem(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         file.name,
                         Modifier.weight(1f),
@@ -174,50 +179,57 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                     }
                 }
             }
-            item {
-                Choices(
-                    "Output format",
-                    if (audio) audioFormats else videoFormats,
-                    format,
-                    { it.uppercase() },
-                ) {
-                    format = it
-                }
-            }
-            if (audio) {
-                if (format !in listOf("flac", "wav"))
-                    item {
+            item(key = "format") {
+                Crossfade(
+                    audio,
+                    animationSpec = if (instant) snap() else tween(190),
+                    label = "Conversion options",
+                ) { audioMode ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Choices(
-                            "Bitrate",
-                            listOf(0, 128, 192, 256, 320),
-                            rate,
-                            { if (it == 0) "Auto" else "$it kbps" },
+                            "Output format",
+                            if (audioMode) audioFormats else videoFormats,
+                            format,
+                            { it.uppercase() },
                         ) {
-                            rate = it
+                            format = it
                         }
-                    }
-                if (rate > 0 && files.isNotEmpty() && files.all { it.durationMs > 0 })
-                    item {
-                        val size = files.sumOf { it.durationMs } * rate / 8
-                        Text(
-                            "Estimated audio size · " + Formatter.formatShortFileSize(app, size),
-                            style = asterType.bodySmall,
-                        )
-                    }
-            } else {
-                item {
-                    Choices("Quality", listOf("Auto", "High", "Balanced", "Small"), quality) {
-                        quality = it
-                    }
-                }
-                item {
-                    Choices(
-                        "Resolution",
-                        listOf(0, 1080, 720, 480),
-                        height,
-                        { if (it == 0) "Original" else "Up to ${it}p" },
-                    ) {
-                        height = it
+                        if (audioMode) {
+                            if (format !in listOf("flac", "wav")) {
+                                Choices(
+                                    "Bitrate",
+                                    listOf(0, 128, 192, 256, 320),
+                                    rate,
+                                    { if (it == 0) "Auto" else "$it kbps" },
+                                ) {
+                                    rate = it
+                                }
+                            }
+                            if (rate > 0 && files.isNotEmpty() && files.all { it.durationMs > 0 }) {
+                                val size = files.sumOf { it.durationMs } * rate / 8
+                                Text(
+                                    "Estimated audio size · " +
+                                        Formatter.formatShortFileSize(app, size),
+                                    style = asterType.bodySmall,
+                                )
+                            }
+                        } else {
+                            Choices(
+                                "Quality",
+                                listOf("Auto", "High", "Balanced", "Small"),
+                                quality,
+                            ) {
+                                quality = it
+                            }
+                            Choices(
+                                "Resolution",
+                                listOf(0, 1080, 720, 480),
+                                height,
+                                { if (it == 0) "Original" else "Up to ${it}p" },
+                            ) {
+                                height = it
+                            }
+                        }
                     }
                 }
             }
@@ -235,13 +247,9 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                             else "Codecs, frame rate, audio",
                             { expanded = !expanded },
                         ) {
-                            Icon(
-                                if (expanded) Icons.Outlined.ExpandLess
-                                else Icons.Outlined.ExpandMore,
-                                null,
-                            )
+                            ExpandArrow(expanded)
                         }
-                        if (expanded) {
+                        Reveal(expanded) {
                             if (audio) {
                                 if (format != "opus")
                                     Choices(

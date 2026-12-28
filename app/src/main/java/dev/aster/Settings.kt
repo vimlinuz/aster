@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +20,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -352,25 +358,50 @@ fun ModeSelector(mode: Mode, musicLabel: String = "Music", choose: (Mode) -> Uni
         border = glassEdge,
         shape = CircleShape,
     ) {
-        Row(Modifier.fillMaxWidth().padding(4.dp)) {
-            Mode.entries.forEach { m ->
-                val icon = if (m == Mode.Music) Icons.Outlined.MusicNote else Icons.Outlined.Movie
-                if (m == mode)
-                    Button(
-                        { choose(m) },
-                        Modifier.weight(1f).heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(4.dp),
+        val instant = LocalReducedMotion.current
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+        val position =
+            animateFloatAsState(
+                mode.ordinal.toFloat(),
+                if (instant) snap() else spring(.86f, 600f),
+                label = "Media mode",
+            )
+        Box(Modifier.fillMaxWidth().padding(4.dp)) {
+            Box(Modifier.matchParentSize()) {
+                Spacer(
+                    Modifier.fillMaxHeight()
+                        .fillMaxWidth(.5f)
+                        .graphicsLayer { translationX = size.width * position.value * direction }
+                        .background(palette.primary, CircleShape)
+                )
+            }
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                Mode.entries.forEach { m ->
+                    val icon =
+                        if (m == Mode.Music) Icons.Outlined.MusicNote else Icons.Outlined.Movie
+                    val tint by
+                        animateColorAsState(
+                            if (m == mode) palette.onPrimary else palette.primary,
+                            if (instant) snap() else tween(160),
+                            label = "Mode tint",
+                        )
+                    CompositionLocalProvider(
+                        LocalContentColor provides tint,
+                        LocalTextStyle provides asterType.labelLarge,
                     ) {
-                        ActionLabel(icon, if (m == Mode.Music) musicLabel else m.name)
+                        Row(
+                            Modifier.weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .selectable(m == mode, role = Role.RadioButton) { choose(m) }
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ActionLabel(icon, if (m == Mode.Music) musicLabel else m.name)
+                        }
                     }
-                else
-                    TextButton(
-                        { choose(m) },
-                        Modifier.weight(1f).heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(4.dp),
-                    ) {
-                        ActionLabel(icon, if (m == Mode.Music) musicLabel else m.name)
-                    }
+                }
             }
         }
     }

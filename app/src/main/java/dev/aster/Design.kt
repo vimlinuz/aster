@@ -2,6 +2,8 @@
 
 package dev.aster
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -25,11 +27,13 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 
 val palette
     @Composable get() = MaterialTheme.colorScheme
@@ -243,13 +247,23 @@ fun Artwork(url: String?, modifier: Modifier, radius: Int = 10, mode: Mode = Mod
             null,
             tint = palette.onSecondaryContainer,
         )
-        if (url != null)
+        if (url != null) {
+            val context = LocalContext.current
+            val instant = LocalReducedMotion.current
+            val request =
+                remember(url, context, instant) {
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .crossfade(if (instant) 0 else 180)
+                        .build()
+                }
             AsyncImage(
-                url,
+                request,
                 null,
                 Modifier.matchParentSize(),
                 contentScale = if (isPlaylistCover(url)) ContentScale.Fit else ContentScale.Crop,
             )
+        }
     }
 }
 
@@ -298,13 +312,25 @@ fun Setting(
 
 @Composable
 fun Pill(label: String, active: Boolean = false, strong: Boolean = false, click: () -> Unit) {
+    val instant = LocalReducedMotion.current
+    val background by
+        animateColorAsState(
+            if (active && strong) palette.primary
+            else if (active) palette.primaryContainer else glass,
+            if (instant) snap() else tween(160),
+            label = "Choice background",
+        )
+    val foreground by
+        animateColorAsState(
+            if (active && strong) palette.onPrimary else palette.onSurface,
+            if (instant) snap() else tween(160),
+            label = "Choice label",
+        )
     Surface(
         onClick = click,
         shape = CircleShape,
-        color =
-            if (active && strong) palette.primary
-            else if (active) palette.primaryContainer else glass,
-        contentColor = if (active && strong) palette.onPrimary else palette.onSurface,
+        color = background,
+        contentColor = foreground,
         border = if (active) null else BorderStroke(1.dp, palette.outlineVariant),
     ) {
         Text(
