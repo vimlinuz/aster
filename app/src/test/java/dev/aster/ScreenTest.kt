@@ -151,11 +151,44 @@ class ScreenTest {
             }
             repeat((waitMs / 16).toInt()) { looper.idleFor(Duration.ofMillis(16)) }
         }
+        fun swipe(dx: Float, dy: Float = 0f) {
+            val t = android.os.SystemClock.uptimeMillis()
+            for (step in 0..8) {
+                val action =
+                    when (step) {
+                        0 -> android.view.MotionEvent.ACTION_DOWN
+                        8 -> android.view.MotionEvent.ACTION_UP
+                        else -> android.view.MotionEvent.ACTION_MOVE
+                    }
+                val event =
+                    android.view.MotionEvent.obtain(
+                        t,
+                        t + step * 30L,
+                        action,
+                        180f + dx * step / 8,
+                        380f + dy * step / 8,
+                        0,
+                    )
+                root.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            settled()
+        }
         val home = settled()
         tap(135f, 502f)
         check(!home.sameAs(settled()))
         activity.onBackPressedDispatcher.onBackPressed()
         check(home.sameAs(settled()))
+        swipe(140f)
+        check(model.page.value == 0)
+        swipe(-20f)
+        check(model.page.value == 0)
+        swipe(-140f)
+        check(model.page.value == 1)
+        swipe(10f, -130f)
+        check(model.page.value == 1)
+        swipe(140f)
+        check(model.page.value == 0)
         completedFileOptions(model, root)
         settled()
         model.page.value = 4
@@ -239,6 +272,8 @@ class ScreenTest {
         looper.idleFor(Duration.ofMillis(500))
         model.page.value = 4
         settled()
+        swipe(-140f)
+        check(model.page.value == 4)
         val inspector = { android.view.inspector.WindowInspector.getGlobalWindowViews() }
         val baseWindows = inspector().size
         fun back() {
@@ -294,6 +329,8 @@ class ScreenTest {
             val detail = headerFrame()
             check(!detail.sameAs(overview))
             check(opening.any { !it.sameAs(overview) && !it.sameAs(detail) })
+            swipe(-140f)
+            check(model.page.value == 1 && detail.sameAs(headerFrame()))
             activity.onBackPressedDispatcher.onBackPressed()
             val closing = List(22) { headerFrame() }
             check(closing.any { !it.sameAs(detail) && !it.sameAs(overview) })
