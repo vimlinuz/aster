@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -14,7 +15,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -373,7 +378,6 @@ private fun TransferCard(
     modifier: Modifier,
     delete: () -> Unit,
 ) {
-    val instant = LocalReducedMotion.current
     val stage = task.stage
     Surface(
         shape = round,
@@ -383,17 +387,72 @@ private fun TransferCard(
             else glassEdge,
         modifier = modifier.fillMaxWidth(),
     ) {
-        // Collapse in place without retaining a second set of actions during exit.
-        Column(
-            (if (instant) Modifier else Modifier.animateContentSize(tween(210))).padding(14.dp)
-        ) {
-            Transfer(
-                model,
-                task,
-                if (task.id == list.currentId) list.batchLabel else null,
-            ) {
-                TransferActions(model, task, delete)
+        TransferContent(model, task, list, 14.dp, delete)
+    }
+}
+
+@Composable
+private fun TransferContent(
+    model: AsterModel,
+    task: Task,
+    list: QueueStatus,
+    vertical: Dp,
+    delete: () -> Unit,
+) {
+    val motion =
+        if (LocalReducedMotion.current) Modifier else Modifier.animateContentSize(tween(210))
+    Column(motion.padding(horizontal = 14.dp, vertical = vertical)) {
+        Transfer(model, task, if (task.id == list.currentId) list.batchLabel else null) {
+            TransferActions(model, task, delete)
+        }
+    }
+}
+
+// Draw only the outer edges of each lazy item. The joined pieces share one outline
+// without measuring or composing the entire section.
+@Composable
+private fun SectionPiece(
+    modifier: Modifier,
+    first: Boolean,
+    last: Boolean,
+    pinned: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape =
+        when {
+            first && last -> round
+            first -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            last -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+            else -> RectangleShape
+        }
+    val edge = glassEdge
+    Surface(
+        modifier.fillMaxWidth().padding(bottom = if (last) 10.dp else 0.dp).drawWithContent {
+            drawContent()
+            val stroke = edge.width.toPx()
+            val radius = 20.dp.toPx()
+            val top = if (first) stroke / 2 else -radius
+            val bottom = if (last) size.height - stroke / 2 else size.height + radius
+            clipRect {
+                drawRoundRect(
+                    edge.brush,
+                    Offset(stroke / 2, top),
+                    Size(size.width - stroke, bottom - top),
+                    CornerRadius(radius - stroke / 2),
+                    style = Stroke(stroke),
+                )
             }
+        },
+        shape = shape,
+        color = if (pinned) palette.surfaceContainerHighest else glass,
+    ) {
+        Column {
+            if (!first)
+                HorizontalDivider(
+                    Modifier.padding(horizontal = 14.dp),
+                    color = palette.onSurface.copy(alpha = .09f),
+                )
+            content()
         }
     }
 }
@@ -427,18 +486,23 @@ private fun PlaylistDetails(
     LazyColumn(
         state = scroll,
         contentPadding = PaddingValues(bottom = if (mini) 200.dp else 108.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "parent", contentType = "playlist") {
             parent?.let { PlaylistCard(model, it, stats, null) }
+            Spacer(Modifier.height(10.dp))
         }
         sections.forEach { (section, count, pages) ->
             stickyHeader(key = section.name, contentType = "section") { index ->
+                val pinned by
+                    remember(scroll, index) {
+                        derivedStateOf { scroll.firstVisibleItemIndex >= index }
+                    }
                 SectionHeader(
                     section,
                     count,
                     pages != null,
-                    if (instant) Modifier else Modifier.animateItem(),
+                    pinned,
+                    if (instant) Modifier else Modifier.animateItem(placementSpec = tween(200)),
                     toggle = {
                         if (pages != null && scroll.firstVisibleItemIndex > index)
                             scroll.requestScrollToItem(index)
@@ -460,29 +524,28 @@ private fun PlaylistDetails(
                 contentType = { "transfer" },
             ) { index ->
                 val task = if (index < pages.itemCount) pages[index] else null
-                if (task != null) {
-                    TransferCard(
-                        model,
-                        task,
-                        list,
-                        if (instant) Modifier
-                        else
-                            Modifier.animateItem(
-                                fadeInSpec = tween(150),
-                                placementSpec = tween(210),
-                                fadeOutSpec = tween(120),
-                            ),
-                    ) {
-                        delete(task)
-                    }
-                } else if (states.hasError) {
-                    TextButton(pages::retry, Modifier.height(84.dp)) { Text("Retry loading") }
-                } else
-                    Spacer(
-                        Modifier.fillMaxWidth()
-                            .height(84.dp)
-                            .background(palette.surfaceContainer, round)
-                    )
+                SectionPiece(
+                    if (instant) Modifier
+                    else
+                        Modifier.animateItem(
+                            fadeInSpec = tween(160),
+                            placementSpec = tween(200),
+                            fadeOutSpec = tween(130),
+                        ),
+                    first = false,
+                    last = index == count - 1,
+                ) {
+                    if (task != null) {
+                        TransferContent(model, task, list, 10.dp) { delete(task) }
+                    } else if (states.hasError) {
+                        TextButton(
+                            pages::retry,
+                            Modifier.height(70.dp).align(Alignment.CenterHorizontally),
+                        ) {
+                            Text("Retry loading")
+                        }
+                    } else Spacer(Modifier.height(70.dp))
+                }
             }
         }
     }
@@ -493,6 +556,7 @@ private fun SectionHeader(
     section: PlaylistSection,
     count: Int,
     expanded: Boolean,
+    pinned: Boolean,
     modifier: Modifier,
     toggle: () -> Unit,
     restart: () -> Unit,
@@ -503,12 +567,7 @@ private fun SectionHeader(
             PlaylistSection.Downloading -> palette.primary
             else -> palette.onSurfaceVariant
         }
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = round,
-        color = glass.compositeOver(palette.background),
-        border = glassEdge,
-    ) {
+    SectionPiece(modifier, first = true, last = !expanded, pinned = pinned) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f)
