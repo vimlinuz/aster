@@ -28,6 +28,53 @@ class QueueTest {
     private val row = Task(1, "https://example.org/a", "A", "site:a", Mode.Music, "", "playlist")
 
     @Test
+    fun playlistSectionsMatchCountsAndOnlyRestartTheirOwnChildren() = runBlocking {
+        val db = open()
+        val q = db.queue()
+        val stages =
+            listOf(
+                Stage.Extracting,
+                Stage.Waiting,
+                Stage.Downloading,
+                Stage.Processing,
+                Stage.Publishing,
+                Stage.Queued,
+                Stage.Completed,
+                Stage.Failed,
+                Stage.Paused,
+                Stage.Skipped,
+                Stage.Cancelled,
+            )
+        q.insert(
+            listOf(
+                row.copy(cursor = 11, stage = Stage.Failed),
+                row.copy(id = 20, stage = Stage.Failed, parentId = 19, batch = "other"),
+            ) + stages.mapIndexed { i, stage -> row.copy(id = i + 2L, parentId = 1, stage = stage) }
+        )
+        val stats = q.stats().first().single()
+        assertEquals(6, stats.pending)
+        assertEquals(5, stats.downloading)
+        val visible =
+            PlaylistSection.entries.flatMap { section ->
+                val result =
+                    q.children(1, section.stages)
+                        .load(PagingSource.LoadParams.Refresh(null, 24, true))
+                val tasks = (result as PagingSource.LoadResult.Page).data
+                assertEquals(section.count(stats), tasks.size)
+                assertTrue(tasks.all { it.parentId == 1L })
+                tasks.map { it.stage }
+            }
+        assertEquals(stages, visible)
+        q.restartChildren(1, Stage.Failed)
+        assertEquals(2, q.stats().first().single().queued)
+        assertEquals(Stage.Failed, q.get(1)!!.stage)
+        assertEquals(Stage.Failed, q.get(20)!!.stage)
+        q.restartChildren(1, Stage.Paused)
+        assertEquals(3, q.stats().first().single().queued)
+        db.close()
+    }
+
+    @Test
     fun reservationsSerializeDuplicatesAndSurvivePauseResume() = runBlocking {
         val db = open()
         val queue = db.queue()
