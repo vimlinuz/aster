@@ -341,14 +341,19 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                     launch(Intent(Intent.ACTION_VIEW).setDataAndType(result.uri, result.mime))
                 },
             ) {
-                IconButton({
-                    launch(
-                        Intent(Intent.ACTION_SEND)
-                            .setType(result.mime)
-                            .putExtra(Intent.EXTRA_STREAM, result.uri)
-                    )
-                }) {
-                    Icon(Icons.Outlined.Share, "Share ${result.name}")
+                Row {
+                    IconButton({
+                        launch(
+                            Intent(Intent.ACTION_SEND)
+                                .setType(result.mime)
+                                .putExtra(Intent.EXTRA_STREAM, result.uri)
+                        )
+                    }) {
+                        Icon(Icons.Outlined.Share, "Share ${result.name}")
+                    }
+                    IconButton({ converter.forget(result.uri) }) {
+                        Icon(Icons.Outlined.Close, "Remove ${result.name} from recents")
+                    }
                 }
             }
         }

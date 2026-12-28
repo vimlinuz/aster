@@ -59,6 +59,18 @@ internal class Conversions(private val app: Aster) {
             .getOrDefault(false)
     }
 
+    fun forget(uri: Uri) {
+        app.scope.launch {
+            app.preferences.edit { prefs ->
+                val rows = JSONArray(prefs[recentKey] ?: "[]")
+                for (i in rows.length() - 1 downTo 0) {
+                    if (rows.getJSONObject(i).getString("uri") == uri.toString()) rows.remove(i)
+                }
+                prefs[recentKey] = rows.toString()
+            }
+        }
+    }
+
     fun start(request: Batch) {
         if (batch != null || request.files.isEmpty()) return
         cancelled = false
