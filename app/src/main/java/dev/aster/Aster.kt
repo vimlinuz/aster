@@ -41,6 +41,7 @@ class Aster : Application() {
 
     fun directory(id: Long) = File(noBackupFilesDir, "aster/$id")
 
+    internal val conversions by lazy { Conversions(this) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val recovered by lazy { scope.async { queue.recover() } }
 

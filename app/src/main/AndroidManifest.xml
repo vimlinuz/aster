@@ -4,6 +4,7 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <application android:name=".Aster" android:label="Aster" android:allowBackup="false" android:icon="@drawable/aster" android:dataExtractionRules="@xml/local_data" android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
@@ -18,5 +19,6 @@
       </intent-filter>
     </activity>
     <service android:name=".DownloadService" android:foregroundServiceType="dataSync" android:exported="false"/>
+    <service android:name=".ConversionService" android:foregroundServiceType="dataSync|mediaProcessing" android:exported="false"/>
   </application>
 </manifest>

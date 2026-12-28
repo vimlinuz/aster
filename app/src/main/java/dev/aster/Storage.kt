@@ -131,13 +131,24 @@ class Storage(private val resolver: ContentResolver) {
         }
     }
 
-    fun publish(task: Task, file: File): String {
+    fun publish(task: Task, file: File, checkActive: () -> Unit = {}): String {
         val custom = task.destination.isNotEmpty()
         return publishNew({ create(task) }, { delete(it) }) { uri ->
                 val stream =
                     resolver.openOutputStream(uri) ?: throw IOException("Cannot open output")
                 stream.use { output ->
-                    file.inputStream().use { check(it.copyTo(output, 128 * 1024) == file.length()) }
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(128 * 1024)
+                        var total = 0L
+                        while (true) {
+                            checkActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            total += count
+                        }
+                        check(total == file.length())
+                    }
                 }
                 if (!custom) finish(uri)
             }
