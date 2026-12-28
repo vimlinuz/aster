@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -294,20 +295,8 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
 
 @Composable
 private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
-    val context = LocalContext.current
     val stage = task.stage
-    var menu by remember { mutableStateOf(false) }
-    fun launch(intent: Intent) {
-        runCatching {
-                context.startActivity(
-                    Intent.createChooser(
-                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                        null,
-                    )
-                )
-            }
-            .onFailure { model.message("Unable to open file") }
-    }
+    var menu by remember(task.id, stage) { mutableStateOf(false) }
     if (stage != Stage.Publishing) {
         if (stage.active)
             FilledTonalIconButton({ model.change(task, Stage.Paused) }) {
@@ -324,76 +313,130 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
             ) {
                 Text(if (stage == Stage.Failed) "Retry" else "Resume")
             }
-        if (!stage.active)
-            Box {
-                IconButton({ menu = true }) {
-                    Icon(Icons.Outlined.MoreVert, "Options")
-                }
-                DropdownMenu(menu, { menu = false }) {
-                    @Composable
-                    fun option(label: String, action: () -> Unit) {
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                menu = false
-                                action()
-                            },
-                        )
-                    }
-                    if (stage == Stage.Queued) option("Pause") { model.change(task, Stage.Paused) }
-                    if (stage == Stage.Queued || stage == Stage.Paused)
-                        option("Cancel") {
-                            model.change(task, Stage.Cancelled)
-                        }
-                    if (stage != Stage.Queued) {
-                        if (stage != Stage.Paused && stage != Stage.Failed)
-                            option(if (stage == Stage.Cancelled) "Retry" else "Download again") {
-                                model.change(task, Stage.Queued)
-                            }
-                        task.uri?.let { address ->
-                            val uri = Uri.parse(address)
-                            option("Open file") {
-                                launch(Intent(Intent.ACTION_VIEW).setDataAndType(uri, task.mime))
-                            }
-                            option("Open folder") {
-                                val folder =
-                                    if (task.destination.isEmpty())
-                                        DocumentsContract.buildDocumentUri(
-                                            "com.android.externalstorage.documents",
-                                            "primary:" +
-                                                (task.mode.folder + task.subfolder.orEmpty())
-                                                    .trimEnd('/'),
-                                        )
-                                    else
-                                        Uri.parse(task.destination).let {
-                                            DocumentsContract.buildDocumentUriUsingTree(
-                                                it,
-                                                DocumentsContract.getTreeDocumentId(it),
-                                            )
-                                        }
-                                launch(
-                                    Intent(Intent.ACTION_VIEW)
-                                        .setDataAndType(
-                                            folder,
-                                            DocumentsContract.Document.MIME_TYPE_DIR,
-                                        )
-                                )
-                            }
-                            option("Share") {
-                                launch(
-                                    Intent(Intent.ACTION_SEND)
-                                        .setType(task.mime)
-                                        .putExtra(Intent.EXTRA_STREAM, uri)
-                                )
-                            }
-                            option("Delete file") { delete() }
-                        }
-                        option("Remove history") {
-                            model.remove(task, false)
-                        }
-                    }
-                }
+        if (!stage.active) {
+            IconButton({ menu = true }) {
+                Icon(Icons.Outlined.MoreVert, "Options")
             }
+            if (menu)
+                AsterSheet({ menu = false }) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Transfer(model, task)
+                        Surface(shape = round, color = palette.surfaceContainer) {
+                            Column(Modifier.padding(horizontal = 14.dp)) {
+                                FileOptions(model, task, delete) { menu = false }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
+@Composable
+private fun FileOptions(model: AsterModel, task: Task, delete: () -> Unit, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    val stage = task.stage
+    fun launch(intent: Intent) {
+        runCatching {
+                context.startActivity(
+                    Intent.createChooser(
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        null,
+                    )
+                )
+            }
+            .onFailure { model.message("Unable to open file") }
+    }
+    @Composable
+    fun option(
+        label: String,
+        icon: ImageVector,
+        destructive: Boolean = false,
+        action: () -> Unit,
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides if (destructive) palette.error else palette.onSurface
+        ) {
+            Setting(
+                icon,
+                label,
+                "",
+                click = {
+                    dismiss()
+                    action()
+                },
+            )
+        }
+    }
+    if (stage == Stage.Queued)
+        option("Pause", Icons.Outlined.Pause) {
+            model.change(task, Stage.Paused)
+        }
+    if (stage == Stage.Queued || stage == Stage.Paused)
+        option("Cancel", Icons.Outlined.Close) {
+            model.change(task, Stage.Cancelled)
+        }
+    if (stage != Stage.Queued) {
+        task.uri?.let { address ->
+            val uri = Uri.parse(address)
+            option(
+                "Open file",
+                if (task.mode == Mode.Music) Icons.Outlined.MusicNote
+                else Icons.Outlined.PlayCircleOutline,
+            ) {
+                launch(Intent(Intent.ACTION_VIEW).setDataAndType(uri, task.mime))
+            }
+            option("Open folder", Icons.Outlined.FolderOpen) {
+                val folder =
+                    if (task.destination.isEmpty())
+                        DocumentsContract.buildDocumentUri(
+                            "com.android.externalstorage.documents",
+                            "primary:" + (task.mode.folder + task.subfolder.orEmpty()).trimEnd('/'),
+                        )
+                    else
+                        Uri.parse(task.destination).let {
+                            DocumentsContract.buildDocumentUriUsingTree(
+                                it,
+                                DocumentsContract.getTreeDocumentId(it),
+                            )
+                        }
+                launch(
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(
+                            folder,
+                            DocumentsContract.Document.MIME_TYPE_DIR,
+                        )
+                )
+            }
+            option("Share", Icons.Outlined.Share) {
+                launch(
+                    Intent(Intent.ACTION_SEND).setType(task.mime).putExtra(Intent.EXTRA_STREAM, uri)
+                )
+            }
+            HorizontalDivider(color = palette.outlineVariant)
+        }
+        if (stage != Stage.Paused && stage != Stage.Failed)
+            option(
+                if (stage == Stage.Cancelled) "Retry" else "Download again",
+                Icons.Outlined.Refresh,
+            ) {
+                model.change(task, Stage.Queued)
+            }
+        option("Remove from history", Icons.Outlined.HistoryToggleOff) {
+            model.remove(task, false)
+        }
+        if (task.uri != null)
+            option(
+                "Delete file",
+                Icons.Outlined.DeleteOutline,
+                destructive = true,
+                action = delete,
+            )
     }
 }
 

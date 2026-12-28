@@ -15,6 +15,72 @@ import org.robolectric.annotation.*
 @Config(sdk = [34], application = Aster::class, qualifiers = "w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenTest {
+    private fun completedFileOptions(model: AsterModel, root: android.view.View) {
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        runBlocking {
+            model.app.queue.insert(
+                listOf(
+                    Task(
+                        url = "https://example.org/audio",
+                        title = "Evening rain",
+                        key = "audio",
+                        mode = Mode.Music,
+                        destination = "",
+                        batch = "solo",
+                        stage = Stage.Completed,
+                        uri = "content://media/external/audio/media/42",
+                    )
+                )
+            )
+        }
+        model.page.value = 1
+        val inspector = { android.view.inspector.WindowInspector.getGlobalWindowViews() }
+        looper.idleFor(Duration.ofMillis(800))
+        val before = inspector().size
+        fun tap(view: android.view.View, x: Float, y: Float) {
+            val t = android.os.SystemClock.uptimeMillis()
+            for (a in 0..1) {
+                val event = android.view.MotionEvent.obtain(t, t + 30L * a, a, x, y, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            looper.idleFor(Duration.ofMillis(650))
+        }
+        // Wait for the completed item to arrive through Room paging.
+        val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        do {
+            check(System.nanoTime() < deadline)
+            looper.idleFor(Duration.ofMillis(400))
+            tap(root, 302f, 166f)
+        } while (inspector().size == before)
+        val sheet = inspector().last()
+        // Delete file should replace the options sheet with a confirmation dialog.
+        tap(sheet, 110f, 746f)
+        org.junit.Assert.assertEquals(before + 1, inspector().size)
+        org.junit.Assert.assertFalse(sheet in inspector())
+        org.junit.Assert.assertNotNull(runBlocking { model.app.queue.get(1) })
+        inspector()
+            .last()
+            .dispatchKeyEvent(
+                android.view.KeyEvent(
+                    android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_BACK,
+                )
+            )
+        inspector()
+            .last()
+            .dispatchKeyEvent(
+                android.view.KeyEvent(
+                    android.view.KeyEvent.ACTION_UP,
+                    android.view.KeyEvent.KEYCODE_BACK,
+                )
+            )
+        looper.idleFor(Duration.ofMillis(500))
+        org.junit.Assert.assertEquals(before, inspector().size)
+        runBlocking { model.app.queue.remove(requireNotNull(model.app.queue.get(1))) }
+        model.page.value = 0
+    }
+
     @Test
     fun switchesTabsAndRendersPages() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
@@ -29,6 +95,8 @@ class ScreenTest {
             return bitmap
         }
         val home = settled()
+        completedFileOptions(model, root)
+        settled()
         model.page.value = 4
         val settings = settled()
         org.junit.Assert.assertFalse(home.sameAs(settings))

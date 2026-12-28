@@ -116,14 +116,7 @@ fun Configuration(
             },
         )
     }
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = palette.surfaceContainerLow,
-        shape =
-            androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-    ) {
+    AsterSheet(dismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Column(
                 Modifier.weight(1f, false)
@@ -434,4 +427,18 @@ fun ColumnScope.Playlist(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AsterSheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surfaceContainerLow,
+        shape =
+            androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        content = content,
+    )
 }
