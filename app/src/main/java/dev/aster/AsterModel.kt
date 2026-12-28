@@ -37,6 +37,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     val app = application as Aster
     internal val localFiles = MutableStateFlow<List<LocalMedia>>(emptyList())
     internal val readingFiles = MutableStateFlow(false)
+    internal val requestedConversionMode = MutableStateFlow<Mode?>(null)
 
     internal fun addLocalFiles(uris: List<Uri>) {
         viewModelScope.launch {

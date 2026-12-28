@@ -80,6 +80,14 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
             .onFailure { model.message("Could not open file") }
     }
     val scroll = rememberLazyListState()
+    val requestedMode by model.requestedConversionMode.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedMode) {
+        requestedMode?.let {
+            mode = it
+            scroll.scrollToItem(0)
+            model.requestedConversionMode.value = null
+        }
+    }
     LaunchedEffect(busy) { if (busy) scroll.scrollToItem(0) }
     Header("Convert")
     LazyColumn(

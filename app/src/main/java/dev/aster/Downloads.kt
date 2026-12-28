@@ -1,8 +1,6 @@
 package dev.aster
 
-import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -15,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -317,7 +314,9 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
             IconButton({ menu = true }) {
                 Icon(Icons.Outlined.MoreVert, "Options")
             }
-            if (menu)
+            if (menu && task.uri != null)
+                DownloadFileSheet(model, task, Uri.parse(task.uri), delete) { menu = false }
+            else if (menu)
                 AsterSheet({ menu = false }) {
                     Column(
                         Modifier.fillMaxWidth()
@@ -328,7 +327,7 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
                         Transfer(model, task)
                         Surface(shape = round, color = palette.surfaceContainer) {
                             Column(Modifier.padding(horizontal = 14.dp)) {
-                                FileOptions(model, task, delete) { menu = false }
+                                QueueOptions(model, task) { menu = false }
                             }
                         }
                     }
@@ -338,40 +337,19 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
 }
 
 @Composable
-private fun FileOptions(model: AsterModel, task: Task, delete: () -> Unit, dismiss: () -> Unit) {
-    val context = LocalContext.current
+private fun QueueOptions(model: AsterModel, task: Task, dismiss: () -> Unit) {
     val stage = task.stage
-    fun launch(intent: Intent) {
-        runCatching {
-                context.startActivity(
-                    Intent.createChooser(
-                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                        null,
-                    )
-                )
-            }
-            .onFailure { model.message("Unable to open file") }
-    }
     @Composable
-    fun option(
-        label: String,
-        icon: ImageVector,
-        destructive: Boolean = false,
-        action: () -> Unit,
-    ) {
-        CompositionLocalProvider(
-            LocalContentColor provides if (destructive) palette.error else palette.onSurface
-        ) {
-            Setting(
-                icon,
-                label,
-                "",
-                click = {
-                    dismiss()
-                    action()
-                },
-            )
-        }
+    fun option(label: String, icon: ImageVector, action: () -> Unit) {
+        Setting(
+            icon,
+            label,
+            "",
+            click = {
+                dismiss()
+                action()
+            },
+        )
     }
     if (stage == Stage.Queued)
         option("Pause", Icons.Outlined.Pause) {
@@ -382,44 +360,6 @@ private fun FileOptions(model: AsterModel, task: Task, delete: () -> Unit, dismi
             model.change(task, Stage.Cancelled)
         }
     if (stage != Stage.Queued) {
-        task.uri?.let { address ->
-            val uri = Uri.parse(address)
-            option(
-                "Open file",
-                if (task.mode == Mode.Music) Icons.Outlined.MusicNote
-                else Icons.Outlined.PlayCircleOutline,
-            ) {
-                launch(Intent(Intent.ACTION_VIEW).setDataAndType(uri, task.mime))
-            }
-            option("Open folder", Icons.Outlined.FolderOpen) {
-                val folder =
-                    if (task.destination.isEmpty())
-                        DocumentsContract.buildDocumentUri(
-                            "com.android.externalstorage.documents",
-                            "primary:" + (task.mode.folder + task.subfolder.orEmpty()).trimEnd('/'),
-                        )
-                    else
-                        Uri.parse(task.destination).let {
-                            DocumentsContract.buildDocumentUriUsingTree(
-                                it,
-                                DocumentsContract.getTreeDocumentId(it),
-                            )
-                        }
-                launch(
-                    Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(
-                            folder,
-                            DocumentsContract.Document.MIME_TYPE_DIR,
-                        )
-                )
-            }
-            option("Share", Icons.Outlined.Share) {
-                launch(
-                    Intent(Intent.ACTION_SEND).setType(task.mime).putExtra(Intent.EXTRA_STREAM, uri)
-                )
-            }
-            HorizontalDivider(color = palette.outlineVariant)
-        }
         if (stage != Stage.Paused && stage != Stage.Failed)
             option(
                 if (stage == Stage.Cancelled) "Retry" else "Download again",
@@ -430,13 +370,6 @@ private fun FileOptions(model: AsterModel, task: Task, delete: () -> Unit, dismi
         option("Remove from history", Icons.Outlined.HistoryToggleOff) {
             model.remove(task, false)
         }
-        if (task.uri != null)
-            option(
-                "Delete file",
-                Icons.Outlined.DeleteOutline,
-                destructive = true,
-                action = delete,
-            )
     }
 }
 
