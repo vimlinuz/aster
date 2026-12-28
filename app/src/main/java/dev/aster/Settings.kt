@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -17,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
@@ -186,6 +189,89 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
         fun close() {
             dialog = ""
         }
+        if (
+            dialog in listOf("Theme", "Defaults", "Download directories", "Clear download archive")
+        ) {
+            GlassSheet(model, ::close) {
+                Text(
+                    dialog,
+                    Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    style = asterType.titleMedium,
+                )
+                when (dialog) {
+                    "Theme" ->
+                        SheetGroup {
+                            Column(Modifier.selectableGroup()) {
+                                listOf("System", "Light", "Dark").forEach { value ->
+                                    val selected = (prefs[theme] ?: "System") == value
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .selectable(selected, role = Role.RadioButton) {
+                                                model.set(theme, value)
+                                                close()
+                                            }
+                                            .heightIn(min = 56.dp)
+                                            .padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        RadioButton(selected, null)
+                                        Text(value, style = asterType.bodyLarge)
+                                    }
+                                }
+                            }
+                        }
+                    "Defaults" ->
+                        ModeSelector(mode) {
+                            model.set(defaultVideo, it == Mode.Video)
+                            close()
+                        }
+                    "Download directories" -> {
+                        SheetGroup {
+                            Mode.entries.forEach { m ->
+                                val path = prefs[m.folderKey()].orEmpty()
+                                Column(Modifier.padding(horizontal = 14.dp)) {
+                                    Setting(
+                                        Icons.Outlined.Folder,
+                                        m.name,
+                                        folderLabel(path, m),
+                                        {
+                                            (if (m == Mode.Music) pickerMusic else pickerVideo)
+                                                .launch(null)
+                                        },
+                                    ) {
+                                        Icon(Icons.Outlined.ChevronRight, null)
+                                    }
+                                    if (path.isNotEmpty())
+                                        TextButton({ model.set(m.folderKey(), "") }) {
+                                            Text("Use default")
+                                        }
+                                }
+                                if (m != Mode.entries.last())
+                                    HorizontalDivider(color = palette.onSurface.copy(alpha = .09f))
+                            }
+                        }
+                        TextButton(::close) { Text("Done") }
+                    }
+                    "Clear download archive" -> {
+                        Text(
+                            "Keep files and history. Previously downloaded items can be downloaded again.",
+                            style = asterType.bodyMedium,
+                            color = palette.onSurfaceVariant,
+                        )
+                        Mode.entries.forEach { m ->
+                            Spacer(Modifier.height(12.dp))
+                            DestructiveRow("Clear $m archive", Icons.Outlined.Inventory2) {
+                                model.clear(m)
+                                close()
+                            }
+                        }
+                        TextButton(::close) { Text("Cancel") }
+                    }
+                }
+            }
+            return
+        }
         var input by rememberSaveable(dialog) { mutableStateOf(rate.toString()) }
         val confirmation = dialog in listOf("Clear download history", "Clear cache", "Rate limit")
         AlertDialog(
@@ -194,38 +280,6 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     when (dialog) {
-                        "Theme" ->
-                            listOf("System", "Light", "Dark").forEach { value ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        model.set(theme, value)
-                                        close()
-                                    },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton((prefs[theme] ?: "System") == value, null)
-                                    Text(value, Modifier.padding(14.dp))
-                                }
-                            }
-                        "Defaults" ->
-                            ModeSelector(mode) {
-                                model.set(defaultVideo, it == Mode.Video)
-                                close()
-                            }
-                        "Download directories" ->
-                            Mode.entries.forEach { m ->
-                                Setting(
-                                    Icons.Outlined.Folder,
-                                    m.name,
-                                    folderLabel(prefs[m.folderKey()].orEmpty(), m),
-                                    {
-                                        (if (m == Mode.Music) pickerMusic else pickerVideo).launch(
-                                            null
-                                        )
-                                    },
-                                )
-                                TextButton({ model.set(m.folderKey(), "") }) { Text("Use default") }
-                            }
                         "Rate limit" ->
                             OutlinedTextField(
                                 input,
@@ -241,19 +295,6 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
                             Text(
                                 "Remove completed, cancelled and skipped entries? Files and duplicate records will be kept."
                             )
-                        "Clear download archive" -> {
-                            Text(
-                                "Keep files and history. Previously downloaded items can be downloaded again."
-                            )
-                            Mode.entries.forEach { m ->
-                                TextButton({
-                                    model.clear(m)
-                                    close()
-                                }) {
-                                    Text("Clear $m archive")
-                                }
-                            }
-                        }
                         else ->
                             Text(
                                 "Download only media you have permission to save. History stays on this device. Previews contact the source and artwork providers.\n\nAster source · MIT\nAndroidX, Kotlin, Coil · Apache 2.0\nPlus Jakarta Sans, JetBrains Mono · OFL 1.1\nyoutubedl-android · GPLv3\nyt-dlp source · Unlicense\nFFmpeg · LGPL/GPL depending on build. See README for distribution terms."
