@@ -119,7 +119,9 @@ internal fun Screens(model: AsterModel) {
     ) {
         Surface(Modifier.fillMaxSize()) {
             Box(
-                Modifier.then(if (amoled || dynamic) Modifier else Modifier.ambient(dark))
+                remember(amoled, dynamic, dark) {
+                        if (amoled || dynamic) Modifier else Modifier.ambient(dark)
+                    }
                     .safeDrawingPadding(),
                 contentAlignment = Alignment.TopCenter,
             ) {

@@ -15,7 +15,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -128,13 +131,20 @@ val glassEdge
     @Composable get() = BorderStroke(1.dp, Color.White.copy(alpha = if (darkSurface) .12f else .7f))
 
 fun Modifier.ambient(dark: Boolean) = drawWithCache {
+    // These soft gradients have no fine detail. Rasterize once per size/theme change.
+    val pixels =
+        IntSize(
+            (size.width / 4).toInt().coerceAtLeast(1),
+            (size.height / 4).toInt().coerceAtLeast(1),
+        )
+    val backdrop = ImageBitmap(pixels.width, pixels.height)
     fun pool(x: Float, y: Float, core: Color, edge: Color) =
         Brush.radialGradient(
             0f to core,
             .57f to edge,
             1f to edge.copy(alpha = 0f),
-            center = Offset(size.width * x, size.height * y),
-            radius = size.maxDimension * .69f,
+            center = Offset(pixels.width * x, pixels.height * y),
+            radius = maxOf(pixels.width, pixels.height) * .69f,
         )
     val blue =
         pool(
@@ -157,11 +167,12 @@ fun Modifier.ambient(dark: Boolean) = drawWithCache {
             Color(0xffffab76).copy(alpha = if (dark) .10f else .08f),
             if (dark) Color(0x0a4285f4) else Color(0x0867e8f9),
         )
-    onDrawBehind {
+    CanvasDrawScope().draw(this, layoutDirection, Canvas(backdrop), pixels.toSize()) {
         drawRect(peach)
         drawRect(violet)
         drawRect(blue)
     }
+    onDrawBehind { drawImage(backdrop, dstSize = size.toIntSize()) }
 }
 
 @Composable
