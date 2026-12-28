@@ -18,9 +18,11 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,23 +33,27 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -120,20 +126,33 @@ internal fun Screens(model: AsterModel) {
             colorScheme = animatedScheme(colors),
             typography = asterType,
         ) {
-            Surface(Modifier.fillMaxSize()) {
+            // Combine the gradient and surface into one opaque draw in steady state.
+            // During a theme transition keep the animated base separate.
+            val backdrop = !amoled && !dynamic
+            val base = colors.surface.takeIf { backdrop && palette.surface == it }
+            Surface(
+                Modifier.fillMaxSize(),
+                color = if (base == null) palette.surface else Color.Transparent,
+                contentColor = palette.onSurface,
+            ) {
                 Box(
-                    remember(amoled, dynamic, dark) {
-                            if (amoled || dynamic) Modifier else Modifier.ambient(dark)
+                    remember(backdrop, dark, base) {
+                            if (!backdrop) Modifier else Modifier.ambient(dark, base)
                         }
                         .safeDrawingPadding(),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     var playlist by rememberSaveable(page) { mutableStateOf(false) }
-                    val active by model.activeTask.collectAsStateWithLifecycle(null)
-                    val mini = active.takeIf {
-                        page != 1 && !playlist && !WindowInsets.isImeVisible
-                    }
-                    TabHost(page, instant) { destination ->
+                    val active = model.activeTask.collectAsStateWithLifecycle(null)
+                    val hasActive by remember(active) { derivedStateOf { active.value != null } }
+                    val showDock = !playlist && !WindowInsets.isImeVisible
+                    var detail by rememberSaveable { mutableStateOf<Long?>(null) }
+                    TabHost(
+                        page,
+                        instant,
+                        showDock && (page != 1 || detail == null),
+                        { model.page.value = it },
+                    ) { destination ->
                         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                             when (destination) {
                                 0 ->
@@ -141,39 +160,26 @@ internal fun Screens(model: AsterModel) {
                                         model,
                                         prefs[defaultVideo] == true,
                                         playlist,
-                                        mini != null,
+                                        hasActive,
                                     ) {
                                         playlist = it
                                     }
-                                1 -> Downloads(model)
-                                2 -> ConvertPage(model, mini != null)
-                                3 -> Downloads(model, history = true, mini = mini != null)
-                                4 -> Settings(model, prefs, mini != null)
+                                1 -> Downloads(model, detail = detail, openDetail = { detail = it })
+                                2 -> ConvertPage(model, hasActive)
+                                3 -> Downloads(model, history = true, mini = hasActive)
+                                4 -> Settings(model, prefs, hasActive)
                             }
                         }
                     }
-                    AnimatedContent(
-                        mini,
-                        modifier =
-                            Modifier.align(Alignment.BottomCenter)
-                                .padding(start = 20.dp, end = 20.dp, bottom = 84.dp),
-                        contentKey = { it != null },
-                        transitionSpec = {
-                            if (instant)
-                                (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                            else
-                                ((slideInVertically(spring(.82f, 500f)) { it } +
-                                        fadeIn(tween(160))) togetherWith
-                                        (slideOutVertically(tween(180)) { it } +
-                                            fadeOut(tween(140))))
-                                    .using(null)
-                        },
-                        label = "Active download",
-                    ) { row ->
-                        if (row != null) ActiveIndicator(model, row, Modifier)
-                    }
+                    ActiveOverlay(
+                        model,
+                        active,
+                        showDock && page != 1,
+                        instant,
+                        Modifier.align(Alignment.BottomCenter),
+                    )
                     AnimatedVisibility(
-                        !playlist && !WindowInsets.isImeVisible,
+                        showDock,
                         modifier = Modifier.align(Alignment.BottomCenter),
                         enter =
                             if (instant) EnterTransition.None
@@ -194,28 +200,92 @@ internal fun Screens(model: AsterModel) {
 
 // Keep visited pages composed, but only measure, place and draw the selected page.
 @Composable
-private fun TabHost(page: Int, instant: Boolean, content: @Composable (Int) -> Unit) {
+private fun TabHost(
+    page: Int,
+    instant: Boolean,
+    swipeEnabled: Boolean,
+    select: (Int) -> Unit,
+    content: @Composable (Int) -> Unit,
+) {
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val choose by rememberUpdatedState(select)
+    var drag by remember(page, swipeEnabled, instant) { mutableFloatStateOf(0f) }
+    val swipe =
+        if (!swipeEnabled) Modifier
+        else
+            Modifier.pointerInput(page, instant, direction) {
+                var distance = 0f
+                var started = 0L
+                var elapsed = 0L
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        distance = 0f
+                        started = 0L
+                        elapsed = 0L
+                    },
+                    onDragCancel = { drag = 0f },
+                    onDragEnd = {
+                        val threshold = minOf(size.width * .20f, 88.dp.toPx())
+                        val flick = elapsed in 1..180 && kotlin.math.abs(distance) >= 32.dp.toPx()
+                        if (flick || kotlin.math.abs(distance) >= threshold) {
+                            val next = page + if (distance * direction < 0) 1 else -1
+                            if (next in tabs.indices) choose(next)
+                        }
+                        drag = 0f
+                    },
+                ) { change, delta ->
+                    if (started == 0L) started = change.uptimeMillis
+                    elapsed = change.uptimeMillis - started
+                    distance += delta
+                    val next = page + if (distance * direction < 0) 1 else -1
+                    if (!instant)
+                        drag =
+                            if (next in tabs.indices)
+                                (distance * .2f).coerceIn(-size.width * .04f, size.width * .04f)
+                            else 0f
+                }
+            }
     val visited = remember { mutableSetOf<Int>() }
+    val warmed = remember { mutableStateListOf<Int>() }
+    // Warm one unmeasured screen at a time after navigation settles. Hidden
+    // owners remain CREATED, so they do not start observing the queue.
+    LaunchedEffect(page) {
+        for (index in listOf(1, 3, 4)) {
+            if (index == page || index in visited || index in warmed) continue
+            kotlinx.coroutines.delay(500)
+            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                val queue = android.os.Looper.myQueue()
+                val handler =
+                    android.os.MessageQueue.IdleHandler {
+                        continuation.resumeWith(Result.success(Unit))
+                        false
+                    }
+                queue.addIdleHandler(handler)
+                continuation.invokeOnCancellation { queue.removeIdleHandler(handler) }
+            }
+            warmed.add(index)
+        }
+    }
     var previous by remember { mutableIntStateOf(page) }
     val offset =
         remember(page, instant) {
-            Animatable(if (instant) 0f else page.compareTo(previous) * .04f)
+            Animatable(if (instant) 0f else direction * page.compareTo(previous) * .04f)
         }
     SideEffect {
         visited.add(page)
         previous = page
     }
     LaunchedEffect(offset) {
-        if (offset.value != 0f) offset.animateTo(0f, tween(210))
+        if (offset.value != 0f) offset.animateTo(0f, tween(165))
     }
     Layout(
         modifier =
-            Modifier.widthIn(max = 620.dp).fillMaxSize().graphicsLayer {
-                translationX = size.width * offset.value
+            Modifier.widthIn(max = 620.dp).fillMaxSize().then(swipe).graphicsLayer {
+                translationX = size.width * offset.value + drag
             },
         content = {
             tabs.indices.forEach { index ->
-                if (page == index || index in visited)
+                if (page == index || index in visited || index in warmed)
                     key(index) {
                         val owner =
                             rememberLifecycleOwner(
@@ -231,6 +301,31 @@ private fun TabHost(page: Int, instant: Boolean, content: @Composable (Int) -> U
     ) { children, constraints ->
         val selected = children.first { it.layoutId == page }.measure(constraints)
         layout(selected.width, selected.height) { selected.place(0, 0) }
+    }
+}
+
+@Composable
+private fun ActiveOverlay(
+    model: AsterModel,
+    active: State<Task?>,
+    visible: Boolean,
+    instant: Boolean,
+    modifier: Modifier,
+) {
+    AnimatedContent(
+        if (visible) active.value else null,
+        modifier = modifier.padding(start = 20.dp, end = 20.dp, bottom = 84.dp),
+        contentKey = { it != null },
+        transitionSpec = {
+            if (instant) (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            else
+                ((slideInVertically(spring(.82f, 500f)) { it } + fadeIn(tween(160))) togetherWith
+                        (slideOutVertically(tween(180)) { it } + fadeOut(tween(140))))
+                    .using(null)
+        },
+        label = "Active download",
+    ) { row ->
+        if (row != null) ActiveIndicator(model, row, Modifier)
     }
 }
 
@@ -275,13 +370,13 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
     val front =
         animateDpAsState(
             target,
-            if (reduceMotion) snap() else spring(.85f, 650f),
+            if (reduceMotion) snap() else spring(.85f, 650f, visibilityThreshold = .3.dp),
             label = "Pill front",
         )
     val tail =
         animateDpAsState(
             target,
-            if (reduceMotion) snap() else spring(1f, 450f),
+            if (reduceMotion) snap() else spring(1f, 540f, visibilityThreshold = .3.dp),
             label = "Pill tail",
         )
     Surface(
@@ -310,6 +405,14 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
                     }
                     .background(palette.primary, CircleShape)
             )
+            val expansions =
+                tabs.indices.map { index ->
+                    animateFloatAsState(
+                        if (page == index) 1f else 0f,
+                        if (reduceMotion || extra == 0.dp) snap() else tween(165),
+                        label = "Tab expansion",
+                    )
+                }
             Row {
                 tabs.forEachIndexed { index, (label, icon) ->
                     val selected = page == index
@@ -322,64 +425,63 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
                             else if (pressed) tween(75) else spring(.62f, 620f),
                             label = "Tab press",
                         )
-                    val expansion =
-                        animateFloatAsState(
-                            if (selected) 1f else 0f,
-                            if (reduceMotion) snap() else tween(210),
-                            label = "Tab expansion",
-                        )
-                    Surface(
-                        selected = selected,
-                        onClick = { choose(index) },
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        contentColor =
-                            if (selected) palette.onPrimary else palette.onSurfaceVariant,
-                        interactionSource = interaction,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        // Measure the label at its natural width even while its slot is shrinking.
-                        Layout(
-                            modifier =
-                                Modifier.clipToBounds().graphicsLayer {
-                                    scaleX = scale.value
-                                    scaleY = scale.value
-                                },
-                            content = {
-                                Icon(icon, label, Modifier.size(20.dp))
-                                if (extra > 0.dp)
-                                    Text(
-                                        label,
-                                        Modifier.padding(start = 7.dp)
-                                            .clearAndSetSemantics {}
-                                            .graphicsLayer { alpha = expansion.value },
-                                        style = asterType.labelMedium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                            },
-                        ) { items, constraints ->
-                            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                            val glyph = items.first().measure(loose)
-                            val caption =
-                                items
-                                    .getOrNull(1)
-                                    ?.measure(loose.copy(maxWidth = extra.roundToPx()))
-                            val fraction = expansion.value
-                            val w =
-                                (48.dp + extra * fraction)
-                                    .roundToPx()
-                                    .coerceIn(constraints.minWidth, constraints.maxWidth)
-                            val h = constraints.maxHeight
-                            val start =
-                                (w - glyph.width - (caption?.width ?: 0) * fraction).toInt() / 2
-                            layout(w, h) {
-                                glyph.placeRelative(start, (h - glyph.height) / 2)
-                                if (caption != null && fraction > 0f)
-                                    caption.placeRelative(
-                                        start + glyph.width,
-                                        (h - caption.height) / 2,
-                                    )
+                    val expansion = expansions[index]
+                    val color = if (selected) palette.onPrimary else palette.onSurfaceVariant
+                    // Hit targets immediately follow the destination. The visual elements
+                    // move independently without remeasuring text or resizing the row.
+                    Layout(
+                        modifier =
+                            Modifier.size(48.dp + if (selected) extra else 0.dp, 48.dp)
+                                .selectable(
+                                    selected,
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = { choose(index) },
+                                ),
+                        content = {
+                            Icon(icon, label, Modifier.size(20.dp), tint = color)
+                            if (extra > 0.dp)
+                                Text(
+                                    label,
+                                    Modifier.padding(start = 7.dp).clearAndSetSemantics {},
+                                    color = color,
+                                    style = asterType.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                        },
+                    ) { items, constraints ->
+                        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                        val glyph = items.first().measure(loose)
+                        val caption =
+                            items.getOrNull(1)?.measure(loose.copy(maxWidth = extra.roundToPx()))
+                        val h = constraints.maxHeight
+                        val gap = extra.roundToPx()
+                        val start = (48.dp.roundToPx() - glyph.width) / 2
+                        fun shift(): Float {
+                            var preceding = if (page < index) -1f else 0f
+                            for (i in 0 until index) preceding += expansions[i].value
+                            return direction *
+                                (gap * preceding +
+                                    (gap - (caption?.width ?: 0)) * expansion.value / 2)
+                        }
+                        layout(constraints.maxWidth, h) {
+                            glyph.placeRelativeWithLayer(start, (h - glyph.height) / 2) {
+                                translationX = shift()
+                                scaleX = scale.value
+                                scaleY = scale.value
+                            }
+                            caption?.placeRelativeWithLayer(
+                                start + glyph.width,
+                                (h - caption.height) / 2,
+                            ) {
+                                translationX = shift()
+                                transformOrigin =
+                                    TransformOrigin(if (direction == 1) 0f else 1f, .5f)
+                                alpha = expansion.value
+                                scaleX = expansion.value * scale.value
+                                scaleY = scale.value
                             }
                         }
                     }
