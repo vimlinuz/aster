@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -19,6 +20,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -124,17 +127,76 @@ internal fun AdvancedOptions(
 }
 
 @Composable
-private fun MetadataRow(label: String, state: ToggleableState, toggle: () -> Unit) {
+private fun MetadataRow(
+    label: String,
+    state: ToggleableState,
+    note: String? = null,
+    toggle: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth()
             .triStateToggleable(state, role = Role.Checkbox, onClick = toggle)
             .heightIn(min = 48.dp)
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(label, Modifier.weight(1f), style = asterType.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = asterType.bodyMedium)
+            if (note != null)
+                Text(note, style = asterType.bodySmall, color = palette.onSurfaceVariant)
+        }
         TriStateCheckbox(state, onClick = null)
+    }
+}
+
+@Composable
+private fun MetadataGroup(
+    title: String,
+    description: String,
+    choices: List<MetadataOption>,
+    mask: Int,
+    update: (Int) -> Unit,
+) {
+    val count = choices.count { it.enabled(mask) }
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.onSurface.copy(alpha = .045f))
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    title,
+                    Modifier.weight(1f).semantics { heading() },
+                    style = asterType.titleSmall,
+                )
+                Text(
+                    "$count of ${choices.size}",
+                    style = asterType.labelMedium,
+                    color = if (count == 0) palette.onSurfaceVariant else palette.primary,
+                )
+            }
+            Text(description, style = asterType.bodySmall, color = palette.onSurfaceVariant)
+        }
+        HorizontalDivider(
+            Modifier.padding(horizontal = 12.dp),
+            color = palette.onSurface.copy(alpha = .10f),
+        )
+        choices.forEach { extra ->
+            val note =
+                when (extra) {
+                    MetadataOption.Subtitles -> "One available track in VTT format"
+                    MetadataOption.Json -> "Descriptive fields only"
+                    else -> null
+                }
+            MetadataRow(extra.label, ToggleableState(extra.enabled(mask)), note) {
+                update(mask xor extra.bit)
+            }
+        }
     }
 }
 
@@ -146,46 +208,25 @@ internal fun MetadataChoices(mask: Int, customFolder: Boolean? = null, update: (
             MetadataOption.all -> ToggleableState.On
             else -> ToggleableState.Indeterminate
         }
-    MetadataRow("Select all", state) {
-        update(if (state == ToggleableState.On) 0 else MetadataOption.all)
-    }
-    @Composable
-    fun group(title: String, choices: List<MetadataOption>) {
-        HorizontalDivider(color = palette.outlineVariant)
-        Text(
-            title,
-            Modifier.padding(top = 8.dp),
-            style = asterType.labelLarge,
-            color = palette.primary,
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        MetadataRow("Select all", state) {
+            update(if (state == ToggleableState.On) 0 else MetadataOption.all)
+        }
+        MetadataGroup(
+            "Embed in media",
+            "Added to the media file when supported.",
+            MetadataOption.embedded,
+            mask,
+            update,
         )
-        Column {
-            choices.forEach { extra ->
-                MetadataRow(extra.label, ToggleableState(extra.enabled(mask))) {
-                    update(mask xor extra.bit)
-                }
+        val location =
+            when (customFolder) {
+                true -> "Saved in the chosen folder."
+                false -> "Saved in Downloads/Aster."
+                null -> "Saved in the chosen folder or Downloads/Aster."
             }
-        }
+        MetadataGroup("Save separate files", location, MetadataOption.separate, mask, update)
     }
-    group("Embed in media", MetadataOption.embedded)
-    Text(
-        "Only available fields and supported formats are used.",
-        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        style = asterType.bodySmall,
-        color = palette.onSurfaceVariant,
-    )
-    group("Save separate files", MetadataOption.separate)
-    val location =
-        when (customFolder) {
-            true -> "Saved in the chosen folder."
-            false -> "Saved in Downloads/Aster."
-            null -> "Saved in the chosen folder or Downloads/Aster."
-        }
-    Text(
-        "$location Subtitles use one available track. JSON includes descriptive fields only.",
-        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        style = asterType.bodySmall,
-        color = palette.onSurfaceVariant,
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -330,8 +371,7 @@ fun Configuration(
                 AdvancedOptions(
                     scroll,
                     if (enabledCount == 0) "Metadata and extra files off"
-                    else
-                        "Metadata and extra files · $enabledCount of ${MetadataOption.entries.size}",
+                    else "$enabledCount of ${MetadataOption.entries.size} extras selected",
                     expanded,
                     { expanded = !expanded },
                 ) {
