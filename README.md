@@ -17,6 +17,9 @@ On x86_64 NixOS enable flakes and nix-command. Review the Android SDK terms
 before using this flake, which accepts the SDK license in its Nixpkgs import.
 The first run downloads the locked development environment, Gradle and Maven
 dependencies. Use the repository root.
+The build uses Python 3 (included in the Nix shell) to strip CPython test
+and example extensions and the static QuickJS archive from the Android
+wrapper. The QuickJS executable and Python runtime packages remain bundled.
 
 ```sh
 nix develop

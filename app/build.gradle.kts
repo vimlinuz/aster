@@ -94,6 +94,20 @@ tasks.withType<Test>().configureEach {
     )
 }
 
+val wrapperVersion = "0.18.1"
+val wrapperAar = configurations.create("wrapperAar") { isTransitive = false }
+val trimmedWrapper = layout.buildDirectory.file("generated/wrapper/aster-wrapper.aar")
+val trimPython =
+    tasks.register<Exec>("trimPython") {
+        val script = file("tools/trim_python.py")
+        inputs.file(script)
+        inputs.files(wrapperAar)
+        outputs.file(trimmedWrapper)
+        doFirst {
+            commandLine("python3", script, wrapperAar.singleFile, trimmedWrapper.get().asFile)
+        }
+    }
+
 dependencies {
     robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7@jar")
     implementation(platform("androidx.compose:compose-bom:2026.05.00"))
@@ -107,8 +121,12 @@ dependencies {
     implementation("androidx.paging:paging-compose:3.4.2")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    wrapperAar("io.github.junkfood02.youtubedl-android:library:$wrapperVersion")
+    implementation(files(trimPython))
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$wrapperVersion")
+    // Local AARs lose Maven metadata. FFmpeg supplies the shared dependencies.
+    runtimeOnly("com.fasterxml.jackson.core:jackson-databind:2.11.1")
+    runtimeOnly("com.fasterxml.jackson.core:jackson-annotations:2.11.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("junit:junit:4.13.2")
