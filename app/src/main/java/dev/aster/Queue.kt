@@ -281,6 +281,12 @@ val Task.mime
     get() =
         when (extension) {
             "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "flac" -> "audio/flac"
+            "ogg" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "mov" -> "video/quicktime"
+            "avi" -> "video/x-msvideo"
             "opus" -> "audio/ogg"
             "mkv" -> "video/x-matroska"
             "webm" -> if (mode == Mode.Music) "audio/webm" else "video/webm"

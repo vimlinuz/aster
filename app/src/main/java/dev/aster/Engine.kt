@@ -98,6 +98,17 @@ class YtDlpEngine(private val context: Context) : Engine {
         )
     }
 
+    internal fun tool(binary: String, args: List<String>): ProcessBuilder {
+        mediaTools
+        val builder =
+            ProcessBuilder(
+                listOf(context.applicationInfo.nativeLibraryDir + "/lib$binary.so") + args
+            )
+        builder.environment()["LD_LIBRARY_PATH"] =
+            context.noBackupFilesDir.path + "/youtubedl-android/packages/ffmpeg/usr/lib"
+        return builder.redirectErrorStream(true)
+    }
+
     fun versions(): String {
         mediaTools
         val yt =
@@ -108,10 +119,7 @@ class YtDlpEngine(private val context: Context) : Engine {
                 )
                 .out
                 .trim()
-        val builder =
-            ProcessBuilder(context.applicationInfo.nativeLibraryDir + "/libffmpeg.so", "-version")
-        builder.environment()["LD_LIBRARY_PATH"] =
-            context.noBackupFilesDir.path + "/youtubedl-android/packages/ffmpeg/usr/lib"
+        val builder = tool("ffmpeg", listOf("-version"))
         val ff =
             builder.redirectErrorStream(true).start().inputStream.bufferedReader().use {
                 it.readText()
