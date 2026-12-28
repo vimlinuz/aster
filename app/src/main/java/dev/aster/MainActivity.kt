@@ -10,7 +10,7 @@ import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -36,7 +36,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -49,7 +50,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.rememberLifecycleOwner
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<AsterModel>()
@@ -123,31 +127,7 @@ internal fun Screens(model: AsterModel) {
                 val active by model.activeTask.collectAsStateWithLifecycle(null)
                 val mini = active.takeIf { page != 1 && !playlist && !WindowInsets.isImeVisible }
                 val instant = prefs[reduceMotion] == true
-                AnimatedContent(
-                    targetState = page,
-                    modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(),
-                    transitionSpec = {
-                        if (instant) EnterTransition.None togetherWith ExitTransition.None
-                        else {
-                            val direction = if (targetState > initialState) 1 else -1
-                            val enter =
-                                slideInHorizontally(spring(dampingRatio = 1f, stiffness = 480f)) {
-                                    direction * it / 16
-                                } +
-                                    scaleIn(
-                                        spring(dampingRatio = 1f, stiffness = 480f),
-                                        initialScale = .983f,
-                                    ) +
-                                    fadeIn(tween(155, 25))
-                            val exit =
-                                slideOutHorizontally(tween(150)) { -direction * it / 24 } +
-                                    scaleOut(tween(150), targetScale = .988f) +
-                                    fadeOut(tween(110))
-                            enter togetherWith exit
-                        }
-                    },
-                    label = "Tab content",
-                ) { destination ->
+                TabHost(page, instant) { destination ->
                     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                         when (destination) {
                             0 ->
@@ -178,6 +158,48 @@ internal fun Screens(model: AsterModel) {
                 }
             }
         }
+    }
+}
+
+// Keep visited pages composed, but only measure, place and draw the selected page.
+@Composable
+private fun TabHost(page: Int, instant: Boolean, content: @Composable (Int) -> Unit) {
+    val visited = remember { mutableSetOf<Int>() }
+    var previous by remember { mutableIntStateOf(page) }
+    val offset =
+        remember(page, instant) {
+            Animatable(if (instant) 0f else page.compareTo(previous) * .04f)
+        }
+    SideEffect {
+        visited.add(page)
+        previous = page
+    }
+    LaunchedEffect(offset) {
+        if (offset.value != 0f) offset.animateTo(0f, tween(210))
+    }
+    Layout(
+        modifier =
+            Modifier.widthIn(max = 620.dp).fillMaxSize().graphicsLayer {
+                translationX = size.width * offset.value
+            },
+        content = {
+            tabs.indices.forEach { index ->
+                if (page == index || index in visited)
+                    key(index) {
+                        val owner =
+                            rememberLifecycleOwner(
+                                if (index == page) Lifecycle.State.RESUMED
+                                else Lifecycle.State.CREATED
+                            )
+                        CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                            Box(Modifier.layoutId(index)) { content(index) }
+                        }
+                    }
+            }
+        },
+    ) { children, constraints ->
+        val selected = children.first { it.layoutId == page }.measure(constraints)
+        layout(selected.width, selected.height) { selected.place(0, 0) }
     }
 }
 
@@ -267,67 +289,64 @@ private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (
                             else if (pressed) tween(75) else spring(.62f, 620f),
                             label = "Tab press",
                         )
-                    val width =
-                        animateDpAsState(
-                            if (selected) 48.dp + extra else 48.dp,
-                            if (reduceMotion) snap() else spring(1f, 550f),
-                            label = "Tab width",
-                        )
-                    val tint by
-                        animateColorAsState(
-                            if (selected) palette.onPrimary else palette.onSurfaceVariant,
-                            if (reduceMotion) snap() else tween(170),
-                            label = "Tab color",
+                    val expansion =
+                        animateFloatAsState(
+                            if (selected) 1f else 0f,
+                            if (reduceMotion) snap() else tween(210),
+                            label = "Tab expansion",
                         )
                     Surface(
                         selected = selected,
                         onClick = { choose(index) },
                         shape = CircleShape,
                         color = Color.Transparent,
-                        contentColor = tint,
+                        contentColor =
+                            if (selected) palette.onPrimary else palette.onSurfaceVariant,
                         interactionSource = interaction,
-                        modifier =
-                            Modifier.height(48.dp).layout { measurable, constraints ->
-                                val w =
-                                    width.value
-                                        .roundToPx()
-                                        .coerceIn(constraints.minWidth, constraints.maxWidth)
-                                val item =
-                                    measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                                layout(item.width, item.height) { item.place(0, 0) }
-                            },
+                        modifier = Modifier.height(48.dp),
                     ) {
-                        Row(
-                            Modifier.clipToBounds().graphicsLayer {
-                                scaleX = scale.value
-                                scaleY = scale.value
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(icon, label, Modifier.size(20.dp))
-                            if (extra > 0.dp) {
-                                AnimatedVisibility(
-                                    visible = selected,
-                                    enter =
-                                        expandHorizontally(
-                                            if (reduceMotion) snap() else spring(1f, 550f),
-                                            expandFrom = Alignment.Start,
-                                        ) + fadeIn(if (reduceMotion) snap() else tween(135, 55)),
-                                    exit =
-                                        shrinkHorizontally(
-                                            if (reduceMotion) snap() else spring(1f, 550f),
-                                            shrinkTowards = Alignment.Start,
-                                        ) + fadeOut(if (reduceMotion) snap() else tween(85)),
-                                ) {
+                        // Measure the label at its natural width even while its slot is shrinking.
+                        Layout(
+                            modifier =
+                                Modifier.clipToBounds().graphicsLayer {
+                                    scaleX = scale.value
+                                    scaleY = scale.value
+                                },
+                            content = {
+                                Icon(icon, label, Modifier.size(20.dp))
+                                if (extra > 0.dp)
                                     Text(
                                         label,
-                                        Modifier.padding(start = 7.dp).clearAndSetSemantics {},
+                                        Modifier.padding(start = 7.dp)
+                                            .clearAndSetSemantics {}
+                                            .graphicsLayer { alpha = expansion.value },
                                         style = asterType.labelMedium,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
-                                }
+                            },
+                        ) { items, constraints ->
+                            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                            val glyph = items.first().measure(loose)
+                            val caption =
+                                items
+                                    .getOrNull(1)
+                                    ?.measure(loose.copy(maxWidth = extra.roundToPx()))
+                            val fraction = expansion.value
+                            val w =
+                                (48.dp + extra * fraction)
+                                    .roundToPx()
+                                    .coerceIn(constraints.minWidth, constraints.maxWidth)
+                            val h = constraints.maxHeight
+                            val start =
+                                (w - glyph.width - (caption?.width ?: 0) * fraction).toInt() / 2
+                            layout(w, h) {
+                                glyph.placeRelative(start, (h - glyph.height) / 2)
+                                if (caption != null && fraction > 0f)
+                                    caption.placeRelative(
+                                        start + glyph.width,
+                                        (h - caption.height) / 2,
+                                    )
                             }
                         }
                     }
