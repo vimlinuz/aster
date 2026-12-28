@@ -162,11 +162,12 @@ class DownloadService : Service() {
             } catch (e: Exception) {
                 val offline = !app.connected(app.preferences.data.first()[wifiOnly] == true)
                 val stage = queue.get(task.id)?.stage
+                val failure = e.downloadFailure()
                 if (
                     stage !in listOf(Stage.Extracting, Stage.Downloading, Stage.Waiting) ||
-                        (!offline && (!transientNetworkFailure(e.message) || attempts >= 3))
+                        !failure.shouldRetry(offline, attempts)
                 ) {
-                    queue.transition(task.id, Stage.Failed, downloadFailure(e.message))
+                    queue.transition(task.id, Stage.Failed, failure.summary)
                     break
                 }
                 if (!waitForRetry(task.id, offline, attempts)) break
@@ -189,7 +190,7 @@ class DownloadService : Service() {
         app.liveTransfers.value = app.liveTransfers.value - id
         val text =
             if (offline) "Waiting for network or Wi-Fi"
-            else "Connection lost · retrying in ${seconds}s"
+            else "Temporary failure · retrying in ${seconds}s"
         if (queue.transition(id, Stage.Waiting, text) == 0) return false
         repeat(seconds) {
             delay(1000)
@@ -264,12 +265,19 @@ class DownloadService : Service() {
                 discoveryRetries = 0
             }
             val offline = !app.connected(app.preferences.data.first()[wifiOnly] == true)
-            if (offline || (transientNetworkFailure(e.message) && discoveryRetries < 3)) {
+            val failure = e.downloadFailure()
+            if (failure.shouldRetry(offline, discoveryRetries)) {
                 if (!offline) delay(2000L shl discoveryRetries++)
                 queue.mark(id, Stage.Discovering, Stage.Queued)
             } else {
                 discoveryRetries = 0
-                queue.mark(id, Stage.Discovering, Stage.Failed, "Could not finish loading playlist")
+                queue.mark(
+                    id,
+                    Stage.Discovering,
+                    Stage.Failed,
+                    if (failure == DownloadFailure.Unknown) "Could not finish loading playlist"
+                    else failure.summary,
+                )
             }
         } finally {
             discovering = null
@@ -292,7 +300,7 @@ class DownloadService : Service() {
             return@supervisorScope
         }
         if (!validUrl(task.url)) {
-            queue.transition(id, Stage.Failed, "Unavailable playlist entry")
+            queue.transition(id, Stage.Failed, DownloadFailure.Entry.summary)
             return@supervisorScope
         }
         var settings = app.preferences.data.first()
@@ -361,7 +369,10 @@ class DownloadService : Service() {
                 queue.update(
                     task.copy(
                         stage = Stage.Failed,
-                        detail = "Cannot save. Check folder access and free space.",
+                        detail =
+                            if (e.downloadFailure() == DownloadFailure.Space)
+                                DownloadFailure.Space.summary
+                            else DownloadFailure.Save.summary,
                     )
                 )
             } finally {

@@ -194,16 +194,16 @@ internal class PythonWorkers(
                     .put("args", JSONArray(options))
                     .put("token", token)
             worker.send(job)
-            var error = "Download failed"
+            var error = DownloadFailure.Unknown
             while (true) {
-                val message = worker.output.readLine() ?: throw IOException(error)
+                val message = worker.output.readLine() ?: throw DownloadException(error)
                 when (message) {
                     "$token direct",
                     "$token saved" -> {
                         reusable = worker.jobs < 32
                         return message == "$token direct"
                     }
-                    "$token error" -> throw IOException(error)
+                    "$token error" -> throw DownloadException(error)
                     else -> {
                         if (message.startsWith("$token destination ")) {
                             val path =
@@ -218,7 +218,7 @@ internal class PythonWorkers(
                             }
                             continue
                         }
-                        if ("ERROR:" in message) error = message.takeLast(2048)
+                        if ("ERROR:" in message) error = error.withWorkerError(message)
                         line(message)
                     }
                 }

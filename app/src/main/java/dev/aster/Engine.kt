@@ -209,7 +209,8 @@ class YtDlpEngine(private val context: Context) : Engine {
             }
         failure?.let { throw it }
         flush()
-        check(result.exitCode == 0 && offset + count > 0)
+        if (result.exitCode != 0) throw DownloadException(classifyFailure(result.err))
+        check(offset + count > 0)
     }
 
     override fun stop(id: Long) {
@@ -268,7 +269,7 @@ class YtDlpEngine(private val context: Context) : Engine {
             val request = YoutubeDLRequest(task.url).addCommands(pipeline + args)
             val response =
                 YoutubeDL.execute(request, "aster-${task.id}", false) { _, _, line -> onLine(line) }
-            check(response.exitCode == 0)
+            if (response.exitCode != 0) throw DownloadException(classifyFailure(response.err))
         }
         val result = outputs().single { it.length() > 0 }
         ready.createNewFile()

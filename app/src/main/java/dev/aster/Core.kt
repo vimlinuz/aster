@@ -60,23 +60,6 @@ fun transferPolicy(kbps: Int, thermal: Int, capped: Boolean): TransferPolicy {
     return if (capped) TransferPolicy(minOf(policy.workers, 2), 1) else policy
 }
 
-fun transientNetworkFailure(message: String?): Boolean {
-    val text = message.orEmpty().lowercase()
-    return listOf(
-            "timed out",
-            "temporary failure in name resolution",
-            "connection reset",
-            "network is unreachable",
-            "connection aborted",
-            "remote end closed",
-            "unable to resolve host",
-            "no route to host",
-            "incomplete read",
-            "name or service not known",
-        )
-        .any { it in text }
-}
-
 object DownloadOptions {
     val shared =
         listOf(
@@ -157,22 +140,6 @@ data class DownloadConfig(
     val metadata: Int,
     val queued: Boolean,
 )
-
-// Keep URLs and raw extractor output out of the queue and notifications.
-fun downloadFailure(message: String?): String {
-    val error = message.orEmpty().substringAfterLast("ERROR:").lowercase()
-    return when {
-        "http error 403" in error -> "The site denied the download (403). Retry later."
-        "http error 429" in error -> "Too many requests (429). Wait before retrying."
-        "requested format is not available" in error ->
-            "Format unavailable. Try another format or quality."
-        "sign in" in error -> "The site requires sign-in to download this media."
-        "no space" in error -> "Insufficient storage"
-        "codec" in error -> "Codec incompatible with output container"
-        "ffmpeg" in error -> "FFmpeg processing failed. Check codec compatibility."
-        else -> "Download failed. Check availability, connection and free space."
-    }
-}
 
 val Task.stageLabel: String
     get() =

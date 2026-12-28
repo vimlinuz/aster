@@ -20,10 +20,13 @@ class CoreTest {
     fun transferErrorsUseTheFinalCauseWithoutLeakingUrls() {
         val message =
             "WARNING: ffmpeg version\nERROR: unable to download video data: HTTP Error 403: Forbidden https://example.org/private"
-        assertEquals("The site denied the download (403). Retry later.", downloadFailure(message))
-        assertTrue(downloadFailure("HTTP Error 429").contains("429"))
-        assertTrue(downloadFailure("Requested format is not available").contains("quality"))
-        assertFalse(downloadFailure("https://example.org/private").contains("private"))
+        assertEquals(
+            "The site denied the download (403). Retry later.",
+            classifyFailure(message).summary,
+        )
+        assertTrue(classifyFailure("HTTP Error 429").summary.contains("429"))
+        assertTrue(classifyFailure("Requested format is not available").summary.contains("quality"))
+        assertFalse(classifyFailure("https://example.org/private").summary.contains("private"))
     }
 
     @Test
@@ -44,10 +47,10 @@ class CoreTest {
         assertEquals(TransferPolicy(1, 1), transferPolicy(25000, 3, false))
         assertEquals(TransferPolicy(1, 1), transferPolicy(900, 0, false))
         assertEquals(TransferPolicy(2, 1), transferPolicy(0, 0, true))
-        assertTrue(transientNetworkFailure("Connection reset by peer"))
-        assertTrue(transientNetworkFailure("The read operation timed out"))
-        assertFalse(transientNetworkFailure("HTTP Error 403"))
-        assertFalse(transientNetworkFailure("HTTP Error 429"))
+        assertTrue(classifyFailure("Connection reset by peer").temporary)
+        assertTrue(classifyFailure("The read operation timed out").temporary)
+        assertFalse(classifyFailure("HTTP Error 403").temporary)
+        assertFalse(classifyFailure("HTTP Error 429").temporary)
     }
 
     @Test
