@@ -247,7 +247,7 @@ class YtDlpEngine(private val context: Context) : Engine {
                 rate,
                 task.extension,
                 task.quality ?: 0,
-                task.embed != false,
+                task.downloadMetadata,
                 fragments,
             ) +
                 listOf(

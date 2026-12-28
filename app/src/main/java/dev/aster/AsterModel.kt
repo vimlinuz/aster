@@ -271,7 +271,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                 artwork = media.thumbnail,
                 format = options.format,
                 quality = options.quality,
-                embed = options.embed,
+                metadata = options.metadata,
                 subfolder = group,
                 repeat = !skip,
             )

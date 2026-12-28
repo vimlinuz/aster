@@ -62,6 +62,47 @@ fun CheckRow(title: String, checked: Boolean, change: (Boolean) -> Unit) {
     }
 }
 
+@Composable
+internal fun MetadataChoices(mask: Int, customFolder: Boolean? = null, update: (Int) -> Unit) {
+    CheckRow("Select all", mask == MetadataOption.all) { update(if (it) MetadataOption.all else 0) }
+    @Composable
+    fun group(title: String, choices: List<MetadataOption>) {
+        Text(
+            title,
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            style = asterType.labelLarge,
+            color = palette.primary,
+        )
+        SheetGroup {
+            choices.forEach { extra ->
+                CheckRow(extra.label, extra.enabled(mask)) { checked ->
+                    update(if (checked) mask or extra.bit else mask and extra.bit.inv())
+                }
+            }
+        }
+    }
+    group("Embed in media", MetadataOption.embedded)
+    Text(
+        "Only available fields and supported formats are used.",
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        style = asterType.bodySmall,
+        color = palette.onSurfaceVariant,
+    )
+    group("Save separate files", MetadataOption.separate)
+    val location =
+        when (customFolder) {
+            true -> "Saved in the chosen folder."
+            false -> "Saved in Downloads/Aster."
+            null -> "Saved in the chosen folder or Downloads/Aster."
+        }
+    Text(
+        "$location Subtitles use one available track. JSON includes descriptive fields only.",
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        style = asterType.bodySmall,
+        color = palette.onSurfaceVariant,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Configuration(
@@ -81,14 +122,14 @@ fun Configuration(
     var rememberFolder by rememberSaveable { mutableStateOf(true) }
     var filename by rememberSaveable { mutableStateOf(media.title) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var embed by rememberSaveable { mutableStateOf(prefs[embedTags] != false) }
+    var metadata by rememberSaveable { mutableIntStateOf(prefs.downloadMetadata()) }
     val picker = folderPicker(model) { folder = it }
     val music = mode == Mode.Music
     fun qualityLabel(q: Int) = if (q == 0) "Best quality" else if (music) "$q kbps" else "${q}p"
     var pending by rememberSaveable { mutableStateOf<Boolean?>(null) }
     fun save(queue: Boolean) {
         if (rememberFolder) model.set(mode.folderKey(), folder)
-        submit(DownloadConfig(mode, format, quality, folder, filename.trim(), embed, queue))
+        submit(DownloadConfig(mode, format, quality, folder, filename.trim(), metadata, queue))
     }
     fun confirm(queue: Boolean) {
         if (prefs[askLocation] == true) pending = queue else save(queue)
@@ -216,7 +257,9 @@ fun Configuration(
                         ExpandArrow(expanded)
                     }
                 }
-                Reveal(expanded) { CheckRow("Embed thumbnails and metadata", embed) { embed = it } }
+                Reveal(expanded) {
+                    MetadataChoices(metadata, folder.isNotEmpty()) { metadata = it }
+                }
                 Spacer(Modifier.height(4.dp))
             }
             Surface(

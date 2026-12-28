@@ -133,13 +133,17 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
                     "Create playlist subfolders",
                     "Number items in default storage folders",
                 )
-                toggle(
-                    embedTags,
+                val mask = prefs.downloadMetadata()
+                val count = MetadataOption.entries.count { it.enabled(mask) }
+                Setting(
                     Icons.Outlined.Image,
-                    "Embed thumbnails & metadata",
-                    "Cover art, tags and available chapters",
-                    true,
-                )
+                    "Download metadata",
+                    if (count == 0) "Off by default"
+                    else "$count of ${MetadataOption.entries.size} options enabled",
+                    { dialog = "Download metadata" },
+                ) {
+                    Icon(Icons.Outlined.ChevronRight, null)
+                }
             }
         }
         item {
@@ -196,7 +200,14 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
             dialog = ""
         }
         if (
-            dialog in listOf("Theme", "Defaults", "Download directories", "Clear download archive")
+            dialog in
+                listOf(
+                    "Download metadata",
+                    "Theme",
+                    "Defaults",
+                    "Download directories",
+                    "Clear download archive",
+                )
         ) {
             GlassSheet(model, ::close) {
                 Text(
@@ -205,6 +216,21 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
                     style = asterType.titleMedium,
                 )
                 when (dialog) {
+                    "Download metadata" -> {
+                        var choices by rememberSaveable {
+                            mutableIntStateOf(prefs.downloadMetadata())
+                        }
+                        MetadataChoices(choices) { choices = it }
+                        ActionButton(
+                            {
+                                model.set(metadataDefaults, choices)
+                                close()
+                            },
+                            Modifier.fillMaxWidth().padding(top = 16.dp),
+                        ) {
+                            Text("Save defaults")
+                        }
+                    }
                     "Theme" ->
                         SheetGroup {
                             Column(Modifier.selectableGroup()) {

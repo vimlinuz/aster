@@ -135,9 +135,56 @@ class CoreTest {
     }
 
     @Test
+    fun optionalMetadata() {
+        val prefs = androidx.datastore.preferences.core.emptyPreferences()
+        assertEquals(0, prefs.downloadMetadata())
+        assertEquals(
+            MetadataOption.legacy,
+            androidx.datastore.preferences.core.preferencesOf(embedTags to true).downloadMetadata(),
+        )
+        assertEquals(
+            0,
+            androidx.datastore.preferences.core
+                .preferencesOf(embedTags to true, metadataDefaults to 0)
+                .downloadMetadata(),
+        )
+        assertEquals(emptyList<String>(), metadataArguments(0))
+        assertEquals(listOf("--embed-chapters"), metadataArguments(MetadataOption.Chapters.bit))
+        val title = metadataArguments(MetadataOption.Title.bit)
+        assertTrue("--no-embed-chapters" in title && "--no-embed-info-json" in title)
+        assertTrue("aster:fields=title" in title)
+        assertFalse("--embed-thumbnail" in title)
+        val all = metadataArguments(MetadataOption.all)
+        assertTrue(
+            all.containsAll(
+                listOf(
+                    "--embed-chapters",
+                    "--embed-thumbnail",
+                    "--write-thumbnail",
+                    "--write-subs",
+                    "aster:fields=title,album,description,json",
+                )
+            )
+        )
+        assertEquals("text/vtt", sidecarMime("media.en-US.vtt", MetadataOption.Subtitles.bit))
+        assertEquals("application/json", sidecarMime("media.info.json", MetadataOption.Json.bit))
+        assertEquals("image/jpeg", sidecarMime("media.jpg", MetadataOption.Thumbnail.bit))
+        assertNull(sidecarMime("media.jpg", MetadataOption.Cover.bit))
+        assertNull(sidecarMime("media.en.vtt.part", MetadataOption.all))
+        assertNull(sidecarMime("media.info.json", 0))
+    }
+
+    @Test
     fun shared() {
         for (mode in Mode.entries) {
             val args = DownloadOptions.arguments(mode, 0)
+            assertFalse(
+                args.any {
+                    it.startsWith("--embed") ||
+                        it.startsWith("--write-") ||
+                        it == "--convert-thumbnails"
+                }
+            )
             assertTrue(
                 args.containsAll(
                     listOf(
@@ -145,8 +192,6 @@ class CoreTest {
                         "--part",
                         "--no-overwrites",
                         "--yes-playlist",
-                        "--embed-metadata",
-                        "--embed-thumbnail",
                         "--abort-on-unavailable-fragments",
                     )
                 )
@@ -223,7 +268,7 @@ class CoreTest {
     @Test
     fun configuredOutput() {
         assertFalse("-x" in DownloadOptions.arguments(Mode.Music, 0, "original"))
-        val audio = DownloadOptions.arguments(Mode.Music, 0, "m4a", 192, false)
+        val audio = DownloadOptions.arguments(Mode.Music, 0, "m4a", 192, 0)
         assertFalse("--embed-thumbnail" in audio)
         assertEquals(
             listOf("--audio-format", "m4a", "--audio-quality", "192K"),

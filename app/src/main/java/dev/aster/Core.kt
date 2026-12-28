@@ -78,7 +78,7 @@ fun transientNetworkFailure(message: String?): Boolean {
 }
 
 object DownloadOptions {
-    private val transferOptions =
+    val shared =
         listOf(
             "--retries",
             "10",
@@ -95,24 +95,17 @@ object DownloadOptions {
             "--no-abort-on-error",
             "--abort-on-unavailable-fragments",
         )
-    val shared =
-        transferOptions +
-            listOf(
-                "--embed-thumbnail",
-                "--embed-metadata",
-                "--convert-thumbnails",
-                "jpg",
-            )
 
     fun arguments(
         mode: Mode,
         rate: Int,
         format: String = mode.defaultFormat,
         quality: Int = 0,
-        embed: Boolean = true,
+        metadata: Int = 0,
         fragments: Int = 4,
     ) =
-        (if (embed) shared else transferOptions) +
+        shared +
+            metadataArguments(metadata) +
             when (mode) {
                 Mode.Music ->
                     if (format == "original")
@@ -161,7 +154,7 @@ data class DownloadConfig(
     val quality: Int,
     val folder: String,
     val filename: String,
-    val embed: Boolean,
+    val metadata: Int,
     val queued: Boolean,
 )
 

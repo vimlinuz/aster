@@ -111,7 +111,12 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   The sliders there reveal search, invert selection and duplicate controls.
   Skip downloaded checks the archive for the final mode and destination.
 - **The sliders beside Download** open the configuration sheet. Choose a mode, format, quality,
-  folder and metadata options. Add to queue appends to a running queue or
+  folder and metadata options. **Advanced options** lets you embed cover art, title
+  and artist, album and track details, description or chapters. You can also
+  save available subtitles (VTT), a JPG thumbnail or a descriptive JSON file
+  in your chosen folder or Downloads/Aster. All options are off by default. Set
+  persistent defaults in **Settings → Download metadata**. The link preview
+  is independent of these choices. Add to queue appends to a running queue or
   leaves an idle queue ready for Resume queue. Reopening Aster resumes pending work.
 - **Downloads** groups new playlists into cards. Open a card to browse its
   videos and manage individual transfers. Pause, resume, retry or cancel a
@@ -198,9 +203,6 @@ configurable without duplicating them per download mode.
 --no-overwrites
 --no-abort-on-error
 --abort-on-unavailable-fragments
---embed-thumbnail
---embed-metadata
---convert-thumbnails jpg
 ```
 
 ## Architecture and data
@@ -257,7 +259,7 @@ Source is under `app/src/main/java/dev/aster`.
   entry runs separately with `--no-playlist --playlist-items 1` after the
   shared options to avoid downloading a whole list for every row.
 - Storage can write a matching single HTTP stream directly into a hidden
-  pending file when embedding is off and Android exposes a writable path to
+  pending file when all optional metadata is off and Android exposes a writable path to
   the same file. Other jobs use an app-private working directory. Interrupted
   direct transfers are copied back to private partial files for resume when
   possible. Only completed files are published. Default destinations use

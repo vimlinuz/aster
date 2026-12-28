@@ -589,7 +589,7 @@ private fun ColumnScope.Home(
                                     0,
                                     prefs[mode.folderKey()].orEmpty(),
                                     media.title,
-                                    prefs[embedTags] != false,
+                                    prefs.downloadMetadata(),
                                     false,
                                 )
                             )

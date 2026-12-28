@@ -25,9 +25,8 @@ class Storage(private val resolver: ContentResolver) {
         if (uri.authority == MediaStore.AUTHORITY) resolver.delete(uri, null, null) > 0
         else DocumentsContract.deleteDocument(resolver, uri)
 
-    private fun create(task: Task): Uri {
+    private fun create(task: Task, name: String, mime: String, extra: Boolean = false): Uri {
         val mode = task.mode
-        val name = safeName(task.title) + "." + task.extension
         val custom = task.destination.isNotEmpty()
         val uri =
             if (custom) {
@@ -37,25 +36,21 @@ class Storage(private val resolver: ContentResolver) {
                         tree,
                         DocumentsContract.getTreeDocumentId(tree),
                     )
-                val unique =
-                    safeName(task.title) +
-                        " - " +
-                        UUID.randomUUID().toString().take(8) +
-                        "." +
-                        task.extension
-                DocumentsContract.createDocument(resolver, parent, task.mime, unique)
+                DocumentsContract.createDocument(resolver, parent, mime, name)
             } else {
                 val collection =
-                    if (mode == Mode.Music) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    if (extra) MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    else if (mode == Mode.Music) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
                     else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                 resolver.insert(
                     collection,
                     ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                        put(MediaStore.MediaColumns.MIME_TYPE, task.mime)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
                         put(
                             MediaStore.MediaColumns.RELATIVE_PATH,
-                            mode.folder + task.subfolder?.let { "$it/" }.orEmpty(),
+                            (if (extra) "Download/Aster/" else mode.folder) +
+                                task.subfolder?.let { "$it/" }.orEmpty(),
                         )
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     },
@@ -78,13 +73,15 @@ class Storage(private val resolver: ContentResolver) {
 
         @Suppress("DEPRECATION")
         fun reserve(ext: String): File? {
-            if (uri != null || task.embed != false || task.destination.isNotEmpty()) return null
+            if (uri != null || task.downloadMetadata != 0 || task.destination.isNotEmpty())
+                return null
             if (task.extension == "original") {
                 if (ext !in setOf("mp3", "opus", "webm", "m4a")) return null
             } else if (ext != task.extension) return null
             if (directory.listFiles()?.any { it.name.endsWith(".part") } != false) return null
             return runCatching {
-                    val pending = create(task.copy(format = ext))
+                    val pending =
+                        create(task, safeName(task.title) + "." + ext, task.copy(format = ext).mime)
                     uri = pending
                     resolver.openFileDescriptor(pending, "rw")?.close()
                     val column = MediaStore.MediaColumns.DATA
@@ -133,25 +130,55 @@ class Storage(private val resolver: ContentResolver) {
 
     fun publish(task: Task, file: File, checkActive: () -> Unit = {}): String {
         val custom = task.destination.isNotEmpty()
-        return publishNew({ create(task) }, { delete(it) }) { uri ->
-                val stream =
-                    resolver.openOutputStream(uri) ?: throw IOException("Cannot open output")
-                stream.use { output ->
-                    file.inputStream().use { input ->
-                        val buffer = ByteArray(128 * 1024)
-                        var total = 0L
-                        while (true) {
-                            checkActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            total += count
+        val stem =
+            safeName(task.title) + if (custom) " - " + UUID.randomUUID().toString().take(8) else ""
+        // Publish the primary file last and roll back only this attempt's outputs.
+        return publishNew(
+                { mutableListOf<Uri>() },
+                { items -> items.forEach { runCatching { delete(it) } } },
+            ) { created ->
+                fun save(file: File, suffix: String, mime: String, extra: Boolean) {
+                    checkActive()
+                    val uri = create(task, stem + suffix, mime, extra)
+                    created.add(uri)
+                    val stream =
+                        resolver.openOutputStream(uri) ?: throw IOException("Cannot open output")
+                    stream.use { output ->
+                        file.inputStream().use { input ->
+                            val buffer = ByteArray(128 * 1024)
+                            var total = 0L
+                            while (true) {
+                                checkActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                                total += count
+                            }
+                            check(total == file.length())
                         }
-                        check(total == file.length())
                     }
                 }
-                if (!custom) finish(uri)
+                if (task.downloadMetadata != 0) {
+                    for (sidecar in file.parentFile!!.listFiles().orEmpty()) {
+                        val mime = sidecarMime(sidecar.name, task.downloadMetadata) ?: continue
+                        if (sidecar.isFile && sidecar.length() > 0)
+                            save(sidecar, sidecar.name.removePrefix("media"), mime, true)
+                    }
+                }
+                save(file, "." + task.extension, task.mime, false)
+                if (!custom) created.forEach(::finish)
             }
+            .last()
             .toString()
     }
 }
+
+private val captionName = Regex("""media\.[a-zA-Z0-9_-]+\.vtt""")
+
+internal fun sidecarMime(name: String, mask: Int): String? =
+    when {
+        MetadataOption.Json.enabled(mask) && name == "media.info.json" -> "application/json"
+        MetadataOption.Thumbnail.enabled(mask) && name == "media.jpg" -> "image/jpeg"
+        MetadataOption.Subtitles.enabled(mask) && captionName.matches(name) -> "text/vtt"
+        else -> null
+    }

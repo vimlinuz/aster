@@ -246,7 +246,7 @@ class ScreenTest {
         model.preview.value = summary
         capture()
         // An idle queue must persist only the header and leave discovery to the service.
-        val options = DownloadConfig(Mode.Video, "mp4", 720, "", "", true, true)
+        val options = DownloadConfig(Mode.Video, "mp4", 720, "", "", MetadataOption.legacy, true)
         model.enqueue(summary, emptySet(), options, true)
         val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
         while (model.page.value != 1) {
