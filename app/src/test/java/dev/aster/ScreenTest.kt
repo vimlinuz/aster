@@ -284,8 +284,29 @@ class ScreenTest {
             Thread.yield()
         }
         check(runBlocking { queue.get(requireNotNull(first.parentId)) } != null)
-        activity.onBackPressedDispatcher.onBackPressed()
-        looper.idle()
+        // Dismissing the playlist confirmation keeps the group. Confirming returns to Downloads.
+        val group = requireNotNull(first.parentId)
+        fun openRemoval() {
+            settled()
+            tap(315f, 34f)
+            check(inspector().size == baseWindows + 1)
+            tap(115f, 744f, inspector().last())
+            check(inspector().size == baseWindows + 1)
+        }
+        openRemoval()
+        back()
+        check(inspector().size == baseWindows)
+        check(runBlocking { queue.get(group) } != null)
+        openRemoval()
+        tap(295f, 202f, inspector().last())
+        val removalDeadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (runBlocking { queue.get(group) } != null) {
+            check(System.nanoTime() < removalDeadline)
+            looper.idle()
+            Thread.yield()
+        }
+        settled()
+        check(inspector().size == baseWindows)
         check(model.page.value == 1)
         model.page.value = 0
         settled()

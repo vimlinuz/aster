@@ -336,6 +336,25 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun copyLink(url: String) {
+        app.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("Source", url))
+        if (android.os.Build.VERSION.SDK_INT < 33) message("Link copied")
+    }
+
+    fun removePlaylist(id: Long) {
+        viewModelScope.launch {
+            val discarded = queue.removePlaylist(id)
+            if (discarded == null) {
+                message("Cancel remaining downloads or wait for saving to finish.")
+                return@launch
+            }
+            app.scope.launch {
+                for (entry in discarded) app.directory(entry).deleteRecursively()
+            }
+        }
+    }
+
     fun remove(row: Task, deleteFile: Boolean) {
         viewModelScope.launch {
             val ok =
@@ -349,7 +368,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                     app.directory(row.id).deleteRecursively()
                     if (deleteFile) queue.forget(row.archive())
                     queue.remove(row)
-                    if (row.parentId != null) queue.clearEmptyGroups()
+                    if (row.parentId != null) queue.clearEmptyGroups(row.parentId)
                     true
                 }
             if (!ok) message("Cannot delete file. Check access in your file manager.")

@@ -1,7 +1,5 @@
 package dev.aster
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -159,11 +157,8 @@ internal fun DownloadFileSheet(
             }
             SheetRow("File information", Icons.Outlined.Info) { info = true }
             SheetRow("Copy source link", Icons.Outlined.Link) {
-                context
-                    .getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("Source", task.url))
+                model.copyLink(task.url)
                 dismiss()
-                if (android.os.Build.VERSION.SDK_INT < 33) model.message("Link copied")
             }
             SheetRow(
                 "Remove from history",

@@ -132,15 +132,23 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
         }
     var detail by rememberSaveable(history) { mutableStateOf<Long?>(null) }
     val parentId = detail
+    var header by remember(parentId) { mutableStateOf<Task?>(null) }
     val stats by model.playlistStats.collectAsStateWithLifecycle(emptyMap())
     val active = list.running || list.queued
     if (parentId != null) {
+        LaunchedEffect(parentId) {
+            model.app.queue.observeTask(parentId).collect { parent ->
+                if (parent == null || parent.stage == Stage.Archived) detail = null
+                else header = parent
+            }
+        }
         BackHandler { detail = null }
         Row(Modifier.heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ detail = null }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to downloads")
             }
-            Text("Playlist", style = asterType.titleLarge)
+            Text("Playlist", Modifier.weight(1f), style = asterType.titleLarge)
+            header?.let { PlaylistMenu(model, it, stats[it.batch]) }
         }
     } else
         Header(if (history) "History" else "Downloads") {
@@ -169,9 +177,6 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
         ) {
             if (parentId != null)
                 item(key = "parent", contentType = "playlist") {
-                    val header by
-                        remember(model, parentId) { model.app.queue.observeTask(parentId) }
-                            .collectAsStateWithLifecycle(null)
                     header?.let { PlaylistCard(model, it, stats[it.batch], null) }
                 }
             if (!history && parentId == null)
@@ -354,6 +359,61 @@ private fun QueueOptions(model: AsterModel, task: Task, dismiss: () -> Unit) {
             DestructiveRow("Cancel download", Icons.Outlined.Close) { change(Stage.Cancelled) }
         }
     }
+}
+
+@Composable
+private fun PlaylistMenu(model: AsterModel, parent: Task, stats: PlaylistStats?) {
+    var menu by rememberSaveable(parent.id) { mutableStateOf(false) }
+    var confirm by rememberSaveable(parent.id) { mutableStateOf(false) }
+    val busy =
+        parent.stage in listOf(Stage.Queued, Stage.Discovering, Stage.Paused) ||
+            (stats?.pending ?: 0) > 0 ||
+            (stats?.paused ?: 0) > 0
+    IconButton({ menu = true }) {
+        Icon(Icons.Outlined.MoreVert, "Playlist options")
+    }
+    if (menu)
+        GlassSheet(model, { menu = false }) {
+            SheetHeading(parent, "Playlist · ${stats?.done ?: 0} downloaded")
+            Spacer(Modifier.height(18.dp))
+            SheetGroup {
+                SheetRow("Copy playlist link", Icons.Outlined.Link, last = true) {
+                    model.copyLink(parent.url)
+                    menu = false
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (busy)
+                Text(
+                    "Cancel or finish the remaining downloads before removing this playlist.",
+                    style = asterType.bodyMedium,
+                    color = palette.onSurfaceVariant,
+                )
+            else
+                DestructiveRow("Remove playlist", Icons.Outlined.DeleteOutline) {
+                    menu = false
+                    confirm = true
+                }
+        }
+    if (confirm)
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Remove playlist?") },
+            text = {
+                Text(
+                    "Remove “${parent.title}” and its unfinished entries from Downloads? Saved files and their History entries will stay."
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    confirm = false
+                    model.removePlaylist(parent.id)
+                }) {
+                    Text("Remove", color = palette.error)
+                }
+            },
+            dismissButton = { TextButton({ confirm = false }) { Text("Keep") } },
+        )
 }
 
 @Composable
