@@ -77,7 +77,7 @@ WITH visible AS (
  SELECT COALESCE(parentId,id) AS root, MIN(priority) AS urgency, MAX(stage='Failed') AS failed
  FROM visible GROUP BY COALESCE(parentId,id)
 )
-SELECT t.* FROM ranked r JOIN Task t ON t.id=r.root
+SELECT t.* FROM ranked r JOIN Task t ON t.id=r.root AND t.stage != 'Archived'
 """
 
 @Dao
@@ -116,7 +116,7 @@ abstract class Queue {
         """SELECT batch, COUNT(*) AS total, SUM(stage='Completed') AS done,
         SUM(stage='Failed') AS failed, SUM(stage IN ('Queued','Extracting','Waiting','Downloading','Processing','Publishing')) AS pending,
         SUM(stage='Paused') AS paused, SUM(stage='Skipped') AS skipped, SUM(stage='Cancelled') AS cancelled
-        FROM Task WHERE parentId IS NOT NULL GROUP BY batch"""
+        FROM Task WHERE parentId IN (SELECT id FROM Task WHERE cursor IS NOT NULL AND stage != 'Archived') GROUP BY batch"""
     )
     abstract fun stats(): Flow<List<PlaylistStats>>
 
@@ -180,9 +180,35 @@ abstract class Queue {
     protected abstract suspend fun clearFiles()
 
     @Query(
-        "DELETE FROM Task WHERE cursor IS NOT NULL AND stage IN ('Listed','Cancelled') AND NOT EXISTS(SELECT 1 FROM Task c WHERE c.parentId=Task.id)"
+        "DELETE FROM Task WHERE (:parent IS NULL OR id=:parent) AND cursor IS NOT NULL AND stage IN ('Listed','Cancelled','Archived') AND NOT EXISTS(SELECT 1 FROM Task c WHERE c.parentId=Task.id)"
     )
-    abstract suspend fun clearEmptyGroups()
+    abstract suspend fun clearEmptyGroups(parent: Long? = null)
+
+    // Keep a hidden parent only while History still needs its completed children.
+    @Query(
+        """
+        UPDATE Task SET stage='Archived' WHERE id=:id AND cursor IS NOT NULL
+        AND stage IN ('Listed','Cancelled','Failed')
+        AND NOT EXISTS (SELECT 1 FROM Task WHERE parentId=:id
+            AND stage NOT IN ('Completed','Cancelled','Skipped','Failed'))
+    """
+    )
+    protected abstract suspend fun archivePlaylist(id: Long): Int
+
+    @Query("SELECT id FROM Task WHERE parentId=:id AND stage!='Completed'")
+    protected abstract suspend fun discardedIds(id: Long): List<Long>
+
+    @Query("DELETE FROM Task WHERE parentId=:id AND stage!='Completed'")
+    protected abstract suspend fun discardEntries(id: Long)
+
+    @Transaction
+    open suspend fun removePlaylist(id: Long): List<Long>? {
+        if (archivePlaylist(id) != 1) return null
+        val discarded = discardedIds(id)
+        discardEntries(id)
+        clearEmptyGroups(id)
+        return discarded
+    }
 
     @Transaction
     open suspend fun clearHistory() {

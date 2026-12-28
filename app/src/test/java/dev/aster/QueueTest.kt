@@ -236,4 +236,39 @@ class QueueTest {
         assertNull(q.get(parent.id))
         db.close()
     }
+
+    @Test
+    fun removePlaylistPreservesFilesHistoryAndOtherGroups() = runBlocking {
+        val db = open()
+        val q = db.queue()
+        val parent = row.copy(cursor = 3, stage = Stage.Listed)
+        val song = row.copy(id = 2, parentId = 1)
+        val remaining = song.copy(id = 3, key = "other")
+        val other = parent.copy(id = 5, batch = "another", cursor = 0, stage = Stage.Cancelled)
+        q.insert(listOf(parent, song, remaining, song.copy(id = 4, stage = Stage.Skipped), other))
+        q.complete(song, "content://saved")
+        assertNull(q.removePlaylist(1))
+        q.transition(3, Stage.Publishing)
+        assertNull(q.removePlaylist(1))
+        q.update(remaining.copy(stage = Stage.Paused))
+        assertNull(q.removePlaylist(1))
+        q.cancelBatch(parent.batch)
+        assertEquals(setOf(3L, 4L), q.removePlaylist(1)?.toSet())
+        assertNull(q.get(3))
+        assertNull(q.get(4))
+        assertEquals(other, q.get(5))
+        assertTrue(q.archived(song.key, song.mode, song.destination))
+        assertTrue(q.stats().first().isEmpty())
+        suspend fun rows(filter: DownloadFilter): List<Task> {
+            val loaded = q.pages(filter).load(PagingSource.LoadParams.Refresh(null, 48, true))
+            return (loaded as PagingSource.LoadResult.Page).data
+        }
+        assertEquals(listOf(other), rows(DownloadFilter.All))
+        assertEquals("content://saved", rows(DownloadFilter.Completed).single().uri)
+        assertEquals(emptyList<Long>(), q.removePlaylist(5))
+        assertNull(q.get(5))
+        q.clearHistory()
+        assertNull(q.get(1))
+        db.close()
+    }
 }
