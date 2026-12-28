@@ -136,13 +136,26 @@ class ScreenTest {
         val model = ViewModelProvider(activity)[AsterModel::class.java]
         val root = activity.window.decorView
         val looper = Shadows.shadowOf(Looper.getMainLooper())
-        fun settled(waitMs: Long = 600): Bitmap {
-            repeat((waitMs / 16).toInt()) { looper.idleFor(Duration.ofMillis(16)) }
+        fun settled(): Bitmap {
+            repeat(38) { looper.idleFor(Duration.ofMillis(16)) }
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
             return bitmap
         }
+        fun tap(x: Float, y: Float, view: android.view.View = root, waitMs: Long = 600) {
+            val t = android.os.SystemClock.uptimeMillis()
+            for (a in 0..1) {
+                val event = android.view.MotionEvent.obtain(t, t + a * 30L, a, x, y, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            repeat((waitMs / 16).toInt()) { looper.idleFor(Duration.ofMillis(16)) }
+        }
         val home = settled()
+        tap(135f, 502f)
+        check(!home.sameAs(settled()))
+        activity.onBackPressedDispatcher.onBackPressed()
+        check(home.sameAs(settled()))
         completedFileOptions(model, root)
         settled()
         model.page.value = 4
@@ -154,10 +167,7 @@ class ScreenTest {
         }
         org.junit.Assert.assertTrue(settings.sameAs(settled()))
         model.page.value = 0
-        // The decorative glass sculpture floats independently of the page transition.
-        fun controls(image: Bitmap) =
-            Bitmap.createBitmap(image, 0, 340, image.width, image.height - 340)
-        org.junit.Assert.assertTrue(controls(home).sameAs(controls(settled())))
+        org.junit.Assert.assertTrue(home.sameAs(settled()))
         // Repeat with reduced motion in the same activity so both paths use the same window.
         val pages = mutableListOf<Bitmap>()
         fun applyTheme(name: String, reduced: Boolean = true) {
@@ -227,15 +237,6 @@ class ScreenTest {
         }
         model.page.value = 0
         looper.idleFor(Duration.ofMillis(500))
-        fun tap(x: Float, y: Float, view: android.view.View = root, waitMs: Long = 600) {
-            val t = android.os.SystemClock.uptimeMillis()
-            for (a in 0..1) {
-                val event = android.view.MotionEvent.obtain(t, t + a * 30L, a, x, y, 0)
-                view.dispatchTouchEvent(event)
-                event.recycle()
-            }
-            repeat((waitMs / 16).toInt()) { looper.idleFor(Duration.ofMillis(16)) }
-        }
         model.page.value = 4
         settled()
         val inspector = { android.view.inspector.WindowInspector.getGlobalWindowViews() }

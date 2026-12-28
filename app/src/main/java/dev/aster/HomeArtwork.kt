@@ -27,7 +27,8 @@ internal fun HomeArtwork() {
     LaunchedEffect(floating) {
         drift.snapTo(0f)
         // Rest between cycles so the empty page doesn't request frames continuously.
-        while (floating) {
+        if (!floating) return@LaunchedEffect
+        while (true) {
             delay(1800)
             drift.animateTo(-3f, tween(2200))
             drift.animateTo(0f, tween(2200))
