@@ -1,6 +1,5 @@
 package dev.aster
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -15,6 +14,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.*
@@ -315,7 +315,7 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
                 Icon(Icons.Outlined.MoreVert, "Options")
             }
             if (menu && task.uri != null)
-                DownloadFileSheet(model, task, Uri.parse(task.uri), delete) { menu = false }
+                DownloadFileSheet(model, task, task.uri.toUri(), delete) { menu = false }
             else if (menu)
                 AsterSheet({ menu = false }) {
                     Column(

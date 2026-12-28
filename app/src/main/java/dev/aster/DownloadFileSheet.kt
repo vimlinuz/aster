@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -202,7 +203,8 @@ internal fun DownloadFileSheet(
                 val columns =
                     if (
                         LocalDensity.current.fontScale > 1.3f ||
-                            LocalConfiguration.current.screenWidthDp < 340
+                            LocalWindowInfo.current.containerSize.width <
+                                with(LocalDensity.current) { 340.dp.roundToPx() }
                     )
                         2
                     else 4
@@ -230,7 +232,7 @@ internal fun DownloadFileSheet(
                                         (task.mode.folder + task.subfolder.orEmpty()).trimEnd('/'),
                                 )
                             else
-                                Uri.parse(task.destination).let {
+                                task.destination.toUri().let {
                                     DocumentsContract.buildDocumentUriUsingTree(
                                         it,
                                         DocumentsContract.getTreeDocumentId(it),
