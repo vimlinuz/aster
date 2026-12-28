@@ -116,7 +116,7 @@ fun Configuration(
             },
         )
     }
-    AsterSheet(dismiss) {
+    GlassSheet(model, dismiss, scroll = false) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Column(
                 Modifier.weight(1f, false)
@@ -159,7 +159,7 @@ fun Configuration(
                         "Keep the original audio stream without conversion.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                Surface(shape = round, color = palette.surfaceContainer) {
+                Surface(shape = round, color = glass, border = glassEdge) {
                     Column(Modifier.padding(horizontal = 14.dp)) {
                         Setting(
                             Icons.Outlined.Folder,
@@ -204,7 +204,8 @@ fun Configuration(
                 Surface(
                     onClick = { expanded = !expanded },
                     shape = round,
-                    color = palette.surfaceContainer,
+                    color = glass,
+                    border = glassEdge,
                 ) {
                     Row(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(
@@ -224,7 +225,8 @@ fun Configuration(
             Surface(
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 shape = CircleShape,
-                color = palette.surfaceContainerHigh,
+                color = palette.surfaceContainerHigh.copy(alpha = .94f),
+                border = glassEdge,
                 shadowElevation = 4.dp,
             ) {
                 Row(
@@ -233,11 +235,12 @@ fun Configuration(
                 ) {
                     IconButton(dismiss) { Icon(Icons.Outlined.Close, "Close") }
                     Text(
-                        format.uppercase() +
-                            " · " +
-                            if (media.summary) media.itemLabel
-                            else if (media.playlist) "$count items"
-                            else if (format == "original") "Audio" else qualityLabel(quality),
+                        when {
+                            media.summary -> media.itemLabel
+                            media.playlist -> format.uppercase()
+                            format == "original" -> "Original"
+                            else -> qualityLabel(quality)
+                        },
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
@@ -427,18 +430,4 @@ fun ColumnScope.Playlist(
             }
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun AsterSheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = palette.surfaceContainerLow,
-        shape =
-            androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        content = content,
-    )
 }

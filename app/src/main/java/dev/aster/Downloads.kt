@@ -11,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
@@ -316,22 +315,7 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
             }
             if (menu && task.uri != null)
                 DownloadFileSheet(model, task, task.uri.toUri(), delete) { menu = false }
-            else if (menu)
-                AsterSheet({ menu = false }) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Transfer(model, task)
-                        Surface(shape = round, color = palette.surfaceContainer) {
-                            Column(Modifier.padding(horizontal = 14.dp)) {
-                                QueueOptions(model, task) { menu = false }
-                            }
-                        }
-                    }
-                }
+            else if (menu) QueueOptions(model, task) { menu = false }
         }
     }
 }
@@ -339,36 +323,35 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
 @Composable
 private fun QueueOptions(model: AsterModel, task: Task, dismiss: () -> Unit) {
     val stage = task.stage
-    @Composable
-    fun option(label: String, icon: ImageVector, action: () -> Unit) {
-        Setting(
-            icon,
-            label,
-            "",
-            click = {
-                dismiss()
-                action()
-            },
-        )
+    fun change(target: Stage) {
+        dismiss()
+        model.change(task, target)
     }
-    if (stage == Stage.Queued)
-        option("Pause", Icons.Outlined.Pause) {
-            model.change(task, Stage.Paused)
-        }
-    if (stage == Stage.Queued || stage == Stage.Paused)
-        option("Cancel", Icons.Outlined.Close) {
-            model.change(task, Stage.Cancelled)
-        }
-    if (stage != Stage.Queued) {
-        if (stage != Stage.Paused && stage != Stage.Failed)
-            option(
-                if (stage == Stage.Cancelled) "Retry" else "Download again",
-                Icons.Outlined.Refresh,
-            ) {
-                model.change(task, Stage.Queued)
+    GlassSheet(model, dismiss) {
+        val status =
+            if (stage == Stage.Failed) task.detail.ifBlank { "Failed" } else task.stageLabel
+        SheetHeading(task, task.sheetMetadata(status))
+        Spacer(Modifier.height(18.dp))
+        SheetGroup {
+            when (stage) {
+                Stage.Queued ->
+                    SheetRow("Pause", Icons.Outlined.Pause, last = true) { change(Stage.Paused) }
+                Stage.Paused ->
+                    SheetRow("Resume", Icons.Outlined.PlayArrow) { change(Stage.Queued) }
+                Stage.Cancelled,
+                Stage.Failed -> SheetRow("Retry", Icons.Outlined.Refresh) { change(Stage.Queued) }
+                else -> SheetRow("Download again", Icons.Outlined.Refresh) { change(Stage.Queued) }
             }
-        option("Remove from history", Icons.Outlined.HistoryToggleOff) {
-            model.remove(task, false)
+            if (stage != Stage.Queued) {
+                SheetRow("Remove from history", Icons.Outlined.HistoryToggleOff, last = true) {
+                    dismiss()
+                    model.remove(task, false)
+                }
+            }
+        }
+        if (stage == Stage.Queued || stage == Stage.Paused) {
+            Spacer(Modifier.height(12.dp))
+            DestructiveRow("Cancel download", Icons.Outlined.Close) { change(Stage.Cancelled) }
         }
     }
 }
