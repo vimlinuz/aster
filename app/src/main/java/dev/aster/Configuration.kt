@@ -2,8 +2,10 @@ package dev.aster
 
 import androidx.activity.compose.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -13,9 +15,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 @Composable
 private fun MediaHeading(media: Preview) {
@@ -63,20 +71,97 @@ fun CheckRow(title: String, checked: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
+internal fun AdvancedOptions(
+    scroll: ScrollableState,
+    summary: String,
+    expanded: Boolean,
+    toggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val instant = LocalReducedMotion.current
+    val previewHeight = with(LocalDensity.current) { 220.dp.roundToPx() }
+    var opening by remember { mutableStateOf(false) }
+    Surface(
+        Modifier.fillMaxWidth().onGloballyPositioned { card ->
+            // Scroll only the hidden part of the first few rows, once per tap.
+            if (opening && expanded && card.size.height >= previewHeight) {
+                opening = false
+                val hidden = previewHeight - card.boundsInWindow().height
+                if (hidden > 0)
+                    scope.launch {
+                        if (instant) scroll.scrollBy(hidden) else scroll.animateScrollBy(hidden)
+                    }
+            }
+        },
+        shape = round,
+        color = glass,
+        border = glassEdge,
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp)) {
+            Setting(
+                Icons.Outlined.Tune,
+                "Advanced options",
+                summary,
+                {
+                    opening = !expanded
+                    toggle()
+                },
+                expanded = expanded,
+            ) {
+                ExpandArrow(expanded)
+            }
+            Reveal(expanded, alignment = Alignment.Top) {
+                HorizontalDivider(color = palette.outlineVariant)
+                Column(
+                    Modifier.padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetadataRow(label: String, state: ToggleableState, toggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .triStateToggleable(state, role = Role.Checkbox, onClick = toggle)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, Modifier.weight(1f), style = asterType.bodyMedium)
+        TriStateCheckbox(state, onClick = null)
+    }
+}
+
+@Composable
 internal fun MetadataChoices(mask: Int, customFolder: Boolean? = null, update: (Int) -> Unit) {
-    CheckRow("Select all", mask == MetadataOption.all) { update(if (it) MetadataOption.all else 0) }
+    val state =
+        when (mask) {
+            0 -> ToggleableState.Off
+            MetadataOption.all -> ToggleableState.On
+            else -> ToggleableState.Indeterminate
+        }
+    MetadataRow("Select all", state) {
+        update(if (state == ToggleableState.On) 0 else MetadataOption.all)
+    }
     @Composable
     fun group(title: String, choices: List<MetadataOption>) {
+        HorizontalDivider(color = palette.outlineVariant)
         Text(
             title,
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            Modifier.padding(top = 8.dp),
             style = asterType.labelLarge,
             color = palette.primary,
         )
-        SheetGroup {
+        Column {
             choices.forEach { extra ->
-                CheckRow(extra.label, extra.enabled(mask)) { checked ->
-                    update(if (checked) mask or extra.bit else mask and extra.bit.inv())
+                MetadataRow(extra.label, ToggleableState(extra.enabled(mask))) {
+                    update(mask xor extra.bit)
                 }
             }
         }
@@ -84,7 +169,7 @@ internal fun MetadataChoices(mask: Int, customFolder: Boolean? = null, update: (
     group("Embed in media", MetadataOption.embedded)
     Text(
         "Only available fields and supported formats are used.",
-        Modifier.fillMaxWidth().padding(top = 6.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
         style = asterType.bodySmall,
         color = palette.onSurfaceVariant,
     )
@@ -97,7 +182,7 @@ internal fun MetadataChoices(mask: Int, customFolder: Boolean? = null, update: (
         }
     Text(
         "$location Subtitles use one available track. JSON includes descriptive fields only.",
-        Modifier.fillMaxWidth().padding(top = 6.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
         style = asterType.bodySmall,
         color = palette.onSurfaceVariant,
     )
@@ -157,12 +242,11 @@ fun Configuration(
             },
         )
     }
+    val scroll = rememberScrollState()
     GlassSheet(model, dismiss, scroll = false) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Column(
-                Modifier.weight(1f, false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+                Modifier.weight(1f, false).verticalScroll(scroll).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 MediaHeading(media)
@@ -242,22 +326,15 @@ fun Configuration(
                         },
                     )
                 }
-                Surface(
-                    onClick = { expanded = !expanded },
-                    shape = round,
-                    color = glass,
-                    border = glassEdge,
+                val enabledCount = MetadataOption.entries.count { it.enabled(metadata) }
+                AdvancedOptions(
+                    scroll,
+                    if (enabledCount == 0) "Metadata and extra files off"
+                    else
+                        "Metadata and extra files · $enabledCount of ${MetadataOption.entries.size}",
+                    expanded,
+                    { expanded = !expanded },
                 ) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(
-                            "Advanced options",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        ExpandArrow(expanded)
-                    }
-                }
-                Reveal(expanded) {
                     MetadataChoices(metadata, folder.isNotEmpty()) { metadata = it }
                 }
                 Spacer(Modifier.height(4.dp))

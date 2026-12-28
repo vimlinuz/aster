@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
@@ -264,11 +266,19 @@ fun Setting(
     title: String,
     subtitle: String,
     click: (() -> Unit)? = null,
+    expanded: Boolean? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 68.dp)
+            .then(
+                if (expanded == null) Modifier
+                else
+                    Modifier.semantics {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    }
+            )
             .then(if (click == null) Modifier else Modifier.clickable(onClick = click))
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

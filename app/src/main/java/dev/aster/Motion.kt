@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,16 +45,20 @@ internal fun <T> PlaylistNavigation(
 }
 
 @Composable
-internal fun Reveal(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
+internal fun Reveal(
+    visible: Boolean,
+    alignment: Alignment.Vertical = Alignment.Bottom,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val instant = LocalReducedMotion.current
     AnimatedVisibility(
         visible,
         enter =
             if (instant) EnterTransition.None
-            else expandVertically(tween(220)) + fadeIn(tween(160)),
+            else expandVertically(tween(220), expandFrom = alignment) + fadeIn(tween(160)),
         exit =
             if (instant) ExitTransition.None
-            else shrinkVertically(tween(190)) + fadeOut(tween(130)),
+            else shrinkVertically(tween(190), shrinkTowards = alignment) + fadeOut(tween(130)),
     ) {
         Column(content = content)
     }
