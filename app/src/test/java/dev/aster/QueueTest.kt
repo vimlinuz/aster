@@ -148,7 +148,13 @@ class QueueTest {
         }
         val db =
             Room.databaseBuilder(context, AsterDatabase::class.java, "legacy.db")
-                .addMigrations(upgradeQueue, indexQueue, playlistQueue, metadataQueue)
+                .addMigrations(
+                    upgradeQueue,
+                    indexQueue,
+                    playlistQueue,
+                    metadataQueue,
+                    playlistStatsIndex,
+                )
                 .allowMainThreadQueries()
                 .build()
         val queue = db.queue()

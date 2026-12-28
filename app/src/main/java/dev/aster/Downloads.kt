@@ -47,6 +47,7 @@ fun Transfer(
     saved: Task,
     batchLabel: String? = null,
     small: Boolean = false,
+    scrolling: LazyListState? = null,
     actions: @Composable () -> Unit = {},
 ) {
     val stage = saved.stage
@@ -70,6 +71,7 @@ fun Transfer(
                 if (small) Modifier.size(42.dp) else Modifier.size(62.dp, 50.dp),
                 10,
                 task.mode,
+                scrolling,
             )
             if (stage == Stage.Failed) {
                 Icon(
@@ -199,7 +201,10 @@ fun Downloads(
         var header by remember(parentId) { mutableStateOf(opened?.takeIf { it.id == parentId }) }
         val stats =
             if (history) emptyMap()
-            else model.playlistStats.collectAsStateWithLifecycle(emptyMap()).value
+            else
+                remember(model, parentId) { model.playlistStats(parentId) }
+                    .collectAsStateWithLifecycle(emptyMap())
+                    .value
         val active = list.running || list.queued
         if (parentId != null) {
             val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -358,7 +363,8 @@ fun Downloads(
                     model,
                     task,
                     list,
-                    if (instant) Modifier else Modifier.animateItem(fadeInSpec = null),
+                    overviewScroll,
+                    if (instant || history) Modifier else Modifier.animateItem(fadeInSpec = null),
                 ) {
                     deleting = task
                 }
@@ -388,6 +394,7 @@ private fun TransferCard(
     model: AsterModel,
     task: Task,
     list: QueueStatus,
+    scroll: LazyListState,
     modifier: Modifier,
     delete: () -> Unit,
 ) {
@@ -400,7 +407,7 @@ private fun TransferCard(
             else glassEdge,
         modifier = modifier.fillMaxWidth(),
     ) {
-        TransferContent(model, task, list, 14.dp, delete)
+        TransferContent(model, task, list, scroll, 14.dp, delete)
     }
 }
 
@@ -409,13 +416,20 @@ private fun TransferContent(
     model: AsterModel,
     task: Task,
     list: QueueStatus,
+    scroll: LazyListState,
     vertical: Dp,
     delete: () -> Unit,
 ) {
     val motion =
-        if (LocalReducedMotion.current) Modifier else Modifier.animateContentSize(tween(210))
+        if (!task.stage.active || LocalReducedMotion.current) Modifier
+        else Modifier.animateContentSize(tween(210))
     Column(motion.padding(horizontal = 14.dp, vertical = vertical)) {
-        Transfer(model, task, if (task.id == list.currentId) list.batchLabel else null) {
+        Transfer(
+            model,
+            task,
+            if (task.id == list.currentId) list.batchLabel else null,
+            scrolling = scroll,
+        ) {
             TransferActions(model, task, delete)
         }
     }
@@ -541,15 +555,15 @@ private fun PlaylistDetails(
                     if (instant) Modifier
                     else
                         Modifier.animateItem(
-                            fadeInSpec = tween(160),
+                            fadeInSpec = null,
                             placementSpec = tween(200),
-                            fadeOutSpec = tween(130),
+                            fadeOutSpec = null,
                         ),
                     first = false,
                     last = index == count - 1,
                 ) {
                     if (task != null) {
-                        TransferContent(model, task, list, 10.dp) { delete(task) }
+                        TransferContent(model, task, list, scroll, 10.dp) { delete(task) }
                     } else if (states.hasError) {
                         TextButton(
                             pages::retry,

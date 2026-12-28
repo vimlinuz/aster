@@ -4,7 +4,10 @@ import androidx.paging.PagingSource
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
-@Entity(indices = [Index("stage"), Index("batch"), Index("parentId")])
+@Entity(
+    indices =
+        [Index("stage"), Index("batch"), Index("parentId"), Index(value = ["parentId", "stage"])]
+)
 data class Task(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val url: String,
@@ -128,13 +131,15 @@ abstract class Queue {
     abstract fun children(id: Long, stages: List<Stage>): PagingSource<Int, Task>
 
     @Query(
-        """SELECT batch, COUNT(*) AS total, SUM(stage='Completed') AS done,
-        SUM(stage='Failed') AS failed, SUM(stage='Queued') AS queued,
-        SUM(stage IN $RUNNING) AS downloading,
-        SUM(stage='Paused') AS paused, SUM(stage='Skipped') AS skipped, SUM(stage='Cancelled') AS cancelled
-        FROM Task WHERE parentId IN (SELECT id FROM Task WHERE cursor IS NOT NULL AND stage != 'Archived') GROUP BY batch"""
+        """SELECT p.batch, COUNT(*) AS total, SUM(c.stage='Completed') AS done,
+        SUM(c.stage='Failed') AS failed, SUM(c.stage='Queued') AS queued,
+        SUM(c.stage IN $RUNNING) AS downloading,
+        SUM(c.stage='Paused') AS paused, SUM(c.stage='Skipped') AS skipped, SUM(c.stage='Cancelled') AS cancelled
+        FROM Task p JOIN Task c ON c.parentId=p.id
+        WHERE p.cursor IS NOT NULL AND p.stage != 'Archived' AND (:parent IS NULL OR p.id=:parent)
+        GROUP BY p.id"""
     )
-    abstract fun stats(): Flow<List<PlaylistStats>>
+    abstract fun stats(parent: Long? = null): Flow<List<PlaylistStats>>
 
     fun pages(filter: DownloadFilter) =
         if (filter == DownloadFilter.Completed) historyPages()
@@ -291,7 +296,7 @@ abstract class Queue {
     }
 }
 
-@Database(entities = [Task::class, Archive::class], version = 5, exportSchema = false)
+@Database(entities = [Task::class, Archive::class], version = 6, exportSchema = false)
 abstract class AsterDatabase : RoomDatabase() {
     abstract fun queue(): Queue
 }
@@ -366,3 +371,10 @@ fun Task.child(entry: Entry, index: Int) =
         detail = "",
         title = if (subfolder == null) entry.title else "%03d %s".format(index + 1, entry.title),
     )
+
+val playlistStatsIndex =
+    object : androidx.room.migration.Migration(5, 6) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX index_Task_parentId_stage ON Task(parentId,stage)")
+        }
+    }

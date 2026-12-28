@@ -214,7 +214,13 @@ fun ActionLabel(icon: ImageVector, label: String) {
 }
 
 @Composable
-fun Artwork(url: String?, modifier: Modifier, radius: Int = 10, mode: Mode = Mode.Video) {
+fun Artwork(
+    url: String?,
+    modifier: Modifier,
+    radius: Int = 10,
+    mode: Mode = Mode.Video,
+    scrolling: androidx.compose.foundation.lazy.LazyListState? = null,
+) {
     Box(
         modifier.clip(RoundedCornerShape(radius.dp)).background(palette.secondaryContainer),
         contentAlignment = Alignment.Center,
@@ -228,13 +234,18 @@ fun Artwork(url: String?, modifier: Modifier, radius: Int = 10, mode: Mode = Mod
             val context = LocalContext.current
             val instant = LocalReducedMotion.current
             val request =
-                remember(url, context, instant) {
+                remember(url, context, instant, scrolling) {
+                    // Choose once for a newly composed thumbnail, without restarting it on idle.
+                    val moving =
+                        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                            scrolling?.isScrollInProgress == true
+                        }
                     ImageRequest.Builder(context)
                         .data(url)
                         // AsyncImage resolves the actual card bounds. Reuse a larger
                         // cached decode for smaller thumbnails of the same media.
                         .precision(coil.size.Precision.INEXACT)
-                        .crossfade(if (instant) 0 else 180)
+                        .crossfade(if (instant || moving) 0 else 180)
                         .build()
                 }
             AsyncImage(

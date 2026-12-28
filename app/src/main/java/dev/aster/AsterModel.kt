@@ -219,8 +219,12 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    val playlistStats =
-        queue.stats().map { rows -> rows.associateBy { it.batch } }.distinctUntilChanged()
+    fun playlistStats(parent: Long?) =
+        queue
+            .stats(parent)
+            .map { rows -> rows.associateBy { it.batch } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
 
     fun children(id: Long, section: PlaylistSection) =
         Pager(downloadWindow) { queue.children(id, section.stages) }.flow
