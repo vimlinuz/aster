@@ -145,6 +145,7 @@ fun Configuration(
                                     else -> f.uppercase()
                                 },
                                 format == f,
+                                strong = true,
                             ) {
                                 format = f
                                 if (f == "original") quality = 0
@@ -156,7 +157,9 @@ fun Configuration(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         (if (music) listOf(0, 320, 256, 192, 128)
                             else listOf(0, 2160, 1080, 720, 480))
-                            .forEach { q -> Pill(qualityLabel(q), quality == q) { quality = q } }
+                            .forEach { q ->
+                                Pill(qualityLabel(q), quality == q, strong = true) { quality = q }
+                            }
                     }
                 } else
                     Text(
