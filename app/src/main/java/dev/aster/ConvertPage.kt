@@ -162,7 +162,7 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                     }
                 }
             }
-            items(files, key = { it.uri.toString() }) { file ->
+            items(files, key = { it.uri }, contentType = { "input" }) { file ->
                 Row(
                     if (instant) Modifier else Modifier.animateItem(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -343,7 +343,7 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
             }
         }
         if (recent.isNotEmpty()) item { Text("Recent conversions", style = asterType.titleMedium) }
-        items(recent) { result ->
+        items(recent, contentType = { "recent" }) { result ->
             Setting(
                 Icons.AutoMirrored.Outlined.InsertDriveFile,
                 result.name,

@@ -64,8 +64,10 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
             if (readingFiles.value) return@launch
             readingFiles.value = true
             try {
-                for (uri in uris.distinct()) {
-                    if (uri.scheme != "content" || localFiles.value.any { it.uri == uri }) continue
+                val known = localFiles.value.mapTo(hashSetOf()) { it.uri }
+                val batch = ArrayList<LocalMedia>(16)
+                for (uri in uris) {
+                    if (uri.scheme != "content" || !known.add(uri)) continue
                     val item =
                         withContext(Dispatchers.IO) {
                             val name =
@@ -99,8 +101,13 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                                     .getOrNull() ?: 0L
                             LocalMedia(uri, name, length)
                         }
-                    localFiles.update { (it + item).distinctBy { file -> file.uri } }
+                    batch.add(item)
+                    if (batch.size == 16 || localFiles.value.isEmpty()) {
+                        localFiles.update { it + batch }
+                        batch.clear()
+                    }
                 }
+                if (batch.isNotEmpty()) localFiles.update { it + batch }
             } finally {
                 readingFiles.value = false
             }
