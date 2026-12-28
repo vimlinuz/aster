@@ -381,7 +381,12 @@ class ScreenTest {
         for (themeName in listOf("Light", "Dark")) {
             applyTheme(themeName)
             settled()
-            check(visible(first.title) && visible("Disconnected") && visible("Retry"))
+            check(visible(first.title) && visible("Disconnected"))
+            val labels =
+                compose.semanticsOwner.getAllSemanticsNodes(true).flatMap {
+                    it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                }
+            check("Download failed" in labels && "Retry ${first.title}" in labels)
         }
         runBlocking { queue.cancelBatch(first.batch) }
         val cleared = System.nanoTime() + Duration.ofSeconds(5).toNanos()

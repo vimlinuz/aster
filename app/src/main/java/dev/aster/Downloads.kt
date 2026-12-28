@@ -7,9 +7,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -62,14 +64,25 @@ fun Transfer(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (stage == Stage.Failed) Icon(Icons.Outlined.ErrorOutline, null, tint = palette.error)
-        else
+        Box {
             Artwork(
                 task.artwork,
                 if (small) Modifier.size(42.dp) else Modifier.size(62.dp, 50.dp),
                 10,
                 task.mode,
             )
+            if (stage == Stage.Failed) {
+                Icon(
+                    Icons.Filled.Error,
+                    "Download failed",
+                    Modifier.align(Alignment.BottomEnd)
+                        .offset(x = 3.dp, y = 3.dp)
+                        .size(20.dp)
+                        .background(palette.onError, CircleShape),
+                    tint = palette.error,
+                )
+            }
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 task.title,
@@ -619,12 +632,16 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
             FilledTonalIconButton({ model.change(task, Stage.Cancelled) }) {
                 Icon(Icons.Outlined.Close, "Cancel download")
             }
-        if (stage == Stage.Failed || stage == Stage.Paused)
+        if (stage == Stage.Failed)
+            IconButton({ model.change(task, Stage.Queued) }) {
+                Icon(Icons.Outlined.Refresh, "Retry ${task.title}", Modifier.size(22.dp))
+            }
+        else if (stage == Stage.Paused)
             TextButton(
                 { model.change(task, Stage.Queued) },
                 contentPadding = PaddingValues(4.dp),
             ) {
-                Text(if (stage == Stage.Failed) "Retry" else "Resume")
+                Text("Resume")
             }
         if (!stage.active) {
             IconButton({ menu = true }) {
