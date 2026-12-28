@@ -372,7 +372,7 @@ class ScreenTest {
         runBlocking { queue.update(first.copy(stage = Stage.Downloading, percent = 43)) }
         awaitRow("Downloading")
         awaitRow(first.title)
-        runBlocking { queue.transition(first.id, Stage.Failed, "Disconnected") }
+        runBlocking { queue.transition(first.id, Stage.Failed, DownloadFailure.Private.summary) }
         awaitRow("Failed")
         settled()
         check(!visible("Downloading") && !visible(first.title))
@@ -381,13 +381,33 @@ class ScreenTest {
         for (themeName in listOf("Light", "Dark")) {
             applyTheme(themeName)
             settled()
-            check(visible(first.title) && visible("Disconnected"))
+            check(visible(first.title) && visible(DownloadFailure.Private.summary))
             val labels =
                 compose.semanticsOwner.getAllSemanticsNodes(true).flatMap {
                     it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
                 }
             check("Download failed" in labels && "Retry ${first.title}" in labels)
         }
+        tap(302f, 268f)
+        check(inspector().size == baseWindows + 1)
+        val sheet =
+            (inspector().last() as android.view.ViewGroup)
+                .descendants
+                .filterIsInstance<ViewRootForTest>()
+                .first()
+        fun sheetNode(label: String) =
+            sheet.semanticsOwner.getAllSemanticsNodes(true).single { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+            }
+        check(sheetNode("View error details").config[SemanticsActions.OnClick].action!!.invoke())
+        settled()
+        sheetNode(DownloadFailure.Private.details)
+        sheetNode("Retry")
+        check(sheetNode("Hide error details").config[SemanticsActions.OnClick].action!!.invoke())
+        settled()
+        sheetNode("View error details")
+        back()
+        check(inspector().size == baseWindows)
         runBlocking { queue.cancelBatch(first.batch) }
         val cleared = System.nanoTime() + Duration.ofSeconds(5).toNanos()
         while (visible("Failed")) {

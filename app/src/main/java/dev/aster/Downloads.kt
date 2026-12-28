@@ -655,6 +655,30 @@ private fun TransferActions(model: AsterModel, task: Task, delete: () -> Unit) {
 }
 
 @Composable
+private fun ErrorDetails(task: Task) {
+    var expanded by rememberSaveable(task.id, task.detail) { mutableStateOf(false) }
+    SheetRow(
+        if (expanded) "Hide error details" else "View error details",
+        Icons.Outlined.Info,
+        last = expanded,
+    ) {
+        expanded = !expanded
+    }
+    if (expanded) {
+        Text(
+            DownloadFailure.saved(task.detail).details,
+            Modifier.fillMaxWidth().padding(start = 51.dp, end = 16.dp, bottom = 16.dp),
+            style = asterType.bodyMedium,
+            color = palette.onSurfaceVariant,
+        )
+        HorizontalDivider(
+            Modifier.padding(start = 51.dp),
+            color = palette.onSurface.copy(alpha = .09f),
+        )
+    }
+}
+
+@Composable
 private fun QueueOptions(model: AsterModel, task: Task, dismiss: () -> Unit) {
     val stage = task.stage
     fun change(target: Stage) {
@@ -677,6 +701,7 @@ private fun QueueOptions(model: AsterModel, task: Task, dismiss: () -> Unit) {
                 Stage.Failed -> SheetRow("Retry", Icons.Outlined.Refresh) { change(Stage.Queued) }
                 else -> SheetRow("Download again", Icons.Outlined.Refresh) { change(Stage.Queued) }
             }
+            if (stage == Stage.Failed) ErrorDetails(task)
             if (stage != Stage.Queued) {
                 SheetRow("Remove from history", Icons.Outlined.HistoryToggleOff, last = true) {
                     dismiss()
@@ -707,6 +732,7 @@ private fun PlaylistMenu(model: AsterModel, parent: Task, stats: PlaylistStats?)
             SheetHeading(parent, "Playlist · ${stats?.done ?: 0} downloaded")
             Spacer(Modifier.height(18.dp))
             SheetGroup {
+                if (parent.stage == Stage.Failed) ErrorDetails(parent)
                 SheetRow("Copy playlist link", Icons.Outlined.Link, last = true) {
                     model.copyLink(parent.url)
                     menu = false
@@ -783,7 +809,7 @@ private fun PlaylistCard(
                     val label =
                         when (parent.stage) {
                             Stage.Discovering -> parent.detail.ifBlank { "Discovering videos…" }
-                            Stage.Failed -> "Discovery failed"
+                            Stage.Failed -> parent.detail.ifBlank { "Discovery failed" }
                             Stage.Queued -> "Playlist queued"
                             Stage.Paused -> "Discovery paused"
                             Stage.Cancelled -> "Cancelled"
