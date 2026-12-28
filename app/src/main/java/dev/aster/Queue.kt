@@ -183,6 +183,24 @@ abstract class Queue {
 
     @Insert protected abstract suspend fun insertParent(task: Task): Long
 
+    // An explicit selection is atomic, but only one batch of full entries lives in memory.
+    @Transaction
+    open suspend fun addPicked(
+        parent: Task,
+        positions: Sequence<Int>,
+        read: suspend (List<Int>) -> List<Entry>,
+    ) {
+        val header = parent.copy(id = insertParent(parent))
+        var offset = 0
+        for (ids in positions.chunked(96)) {
+            val batch = read(ids)
+            check(batch.size == ids.size)
+            insert(batch.mapIndexed { i, entry -> header.child(entry, offset + i) })
+            offset += batch.size
+        }
+        check(offset == parent.cursor)
+    }
+
     @Transaction
     open suspend fun addPlaylist(parent: Task, entries: List<Entry>) {
         val id = insertParent(parent)

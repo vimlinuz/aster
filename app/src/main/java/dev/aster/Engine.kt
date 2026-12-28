@@ -164,9 +164,15 @@ class YtDlpEngine(private val context: Context) : Engine {
     }
 
     fun discover(parent: Task, emit: (List<Entry>) -> Boolean) =
-        streamEntries(parent.url, requireNotNull(parent.cursor), "aster-${parent.id}", emit)
+        streamEntries(parent.url, requireNotNull(parent.cursor), "aster-${parent.id}", emit = emit)
 
-    fun streamEntries(url: String, offset: Int, tag: String, emit: (List<Entry>) -> Boolean) {
+    fun streamEntries(
+        url: String,
+        offset: Int,
+        tag: String,
+        batchSize: Int = 20,
+        emit: (List<Entry>) -> Boolean,
+    ) {
         require(validUrl(url))
         initialized
         val request =
@@ -202,7 +208,7 @@ class YtDlpEngine(private val context: Context) : Engine {
                         check(item.optInt("playlist_index") > 0)
                         buffer += item.asEntry(offset + count)
                         count++
-                        if (count == 1 || buffer.size >= 20) flush()
+                        if (count == 1 || buffer.size >= batchSize) flush()
                     } catch (e: Exception) {
                         failure = e
                     }

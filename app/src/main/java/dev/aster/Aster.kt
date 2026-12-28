@@ -35,6 +35,7 @@ class Aster : Application() {
     }
     // Keep transient progress out of Room so it does not invalidate paging.
     val liveTransfers = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Task>>(emptyMap())
+    internal val picker by lazy { scope.async { PickerDatabase.open(this@Aster).picker() } }
     val engine by lazy { YtDlpEngine(this) }
     val storage by lazy { Storage(contentResolver) }
 

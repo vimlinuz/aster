@@ -32,12 +32,15 @@ class CoreTest {
     @Test
     fun playlistBatchesKeepChoicesAndSkipUnavailableEntries() {
         val entry = Entry("Video", "https://example.org/watch", "a")
-        val first = PlaylistSelection().append(listOf(entry, entry.copy(url = "")))
-        assertEquals(setOf(0), first.selected)
-        assertEquals(setOf(0, 2), first.append(listOf(entry)).selected)
-        val cleared = first.copy(edited = true, selected = emptySet()).append(listOf(entry))
-        assertEquals(3, cleared.entries.size)
-        assertTrue(cleared.selected.isEmpty())
+        val first =
+            PlaylistSelection()
+                .append(listOf(PickerRow("s", 0, entry), PickerRow("s", 1, entry.copy(url = ""))))
+        assertEquals(listOf(0), first.positions().toList())
+        val next = listOf(PickerRow("s", 2, entry))
+        assertEquals(listOf(0, 2), first.append(next).positions().toList())
+        val cleared = first.change(PickAction.Clear, intArrayOf(0))
+        assertEquals(3, cleared.append(next).loaded)
+        assertEquals(0, cleared.append(next).count)
     }
 
     @Test

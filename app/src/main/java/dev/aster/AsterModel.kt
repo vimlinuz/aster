@@ -13,26 +13,6 @@ import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-data class PlaylistSelection(
-    val entries: List<Entry> = emptyList(),
-    val selected: Set<Int> = emptySet(),
-    val edited: Boolean = false,
-    val complete: Boolean = false,
-) {
-    fun append(batch: List<Entry>): PlaylistSelection {
-        val extra =
-            if (edited) emptyList()
-            else
-                batch.mapIndexedNotNull { index, entry ->
-                    (entries.size + index).takeIf { validUrl(entry.url) }
-                }
-        return copy(
-            entries = entries + batch,
-            selected = if (extra.isEmpty()) selected else selected + extra,
-        )
-    }
-}
-
 class AsterModel(application: Application) : AndroidViewModel(application) {
     val app = application as Aster
     internal val launcherIcon = MutableStateFlow<LauncherIcon?>(null)
@@ -125,7 +105,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     val url = MutableStateFlow("")
     val page = MutableStateFlow(0)
     val preview = MutableStateFlow<Preview?>(null)
-    val selection = MutableStateFlow(PlaylistSelection())
+    internal val selection = MutableStateFlow(PlaylistSelection())
     val status = MutableStateFlow("")
     val versions =
         flow {
@@ -170,7 +150,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         lookup?.cancel()
         url.value = text.trim()
         preview.value = null
-        selection.value = PlaylistSelection()
+        discardPicker()
         status.value = ""
         if (url.value.isBlank()) return
         val link = url.value
@@ -255,33 +235,96 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun chooseVideos(indices: Set<Int>) {
-        selection.update { it.copy(selected = indices, edited = true) }
+    internal fun pickerPages(session: String, query: String) = flow {
+        val cache = app.picker.await()
+        emitAll(
+            Pager(downloadWindow) {
+                    if (query.isEmpty()) cache.pages(session)
+                    else cache.search(session, query.lowercase())
+                }
+                .flow
+        )
     }
 
-    suspend fun selectVideos(link: String): Boolean = coroutineScope {
+    internal fun toggleVideo(session: String, position: Int) {
+        selection.update {
+            if (it.session == session && position < it.loaded)
+                it.change(PickAction.Invert, intArrayOf(position))
+            else it
+        }
+    }
+
+    internal suspend fun chooseVideos(action: PickAction, query: String) {
+        val snapshot = selection.updateAndGet { it.copy(edited = true) }
+        withContext(Dispatchers.Default) {
+            val matches =
+                app.picker.await().matches(snapshot.session, query.lowercase(), snapshot.loaded)
+            selection.update {
+                if (it.session == snapshot.session) it.change(action, matches) else it
+            }
+        }
+    }
+
+    internal fun freezeSelection() {
+        selection.update { it.copy(edited = true) }
+    }
+
+    private fun discardPicker() {
+        val old = selection.value
+        selection.value = PlaylistSelection()
+        if (old.loaded > 0) app.scope.launch { app.picker.await().discard(old.session) }
+    }
+
+    override fun onCleared() {
+        discardPicker()
+    }
+
+    suspend fun selectVideos(link: String, source: Preview): Boolean = coroutineScope {
         val tag = "select-${UUID.randomUUID()}"
-        var offset = selection.value.entries.size
+        val session = selection.value.session
+        var offset = selection.value.loaded
         val work =
             async(Dispatchers.IO) {
                 runCatching {
-                        app.engine.streamEntries(link, offset, tag) { batch ->
-                            if (!isActive || url.value != link) false
-                            else {
-                                selection.update {
-                                    if (it.entries.size == offset && isActive && url.value == link)
-                                        it.append(batch)
-                                    else it
-                                }
-                                offset += batch.size
-                                selection.value.entries.size == offset
+                        val cache = app.picker.await()
+                        fun append(batch: List<Entry>): Boolean {
+                            if (
+                                !isActive || selection.value.session != session || url.value != link
+                            )
+                                return false
+                            val rows = batch.mapIndexed { index, entry ->
+                                PickerRow(session, offset + index, entry)
                             }
+                            runBlocking { cache.insert(rows) }
+                            selection.update {
+                                if (it.session == session && it.loaded == offset) it.append(rows)
+                                else it
+                            }
+                            offset += rows.size
+                            if (selection.value.session != session) {
+                                runBlocking { cache.discard(session) }
+                                return false
+                            }
+                            return selection.value.loaded == offset
                         }
+                        if (source.summary)
+                            app.engine.streamEntries(
+                                link,
+                                offset,
+                                tag,
+                                batchSize = downloadWindow.initialLoadSize,
+                                emit = ::append,
+                            )
+                        else
+                            for (batch in source.entries.asSequence().drop(offset).chunked(96)) {
+                                if (!append(batch)) break
+                            }
                     }
                     .isSuccess
             }
         try {
-            if (!work.await() || url.value != link) return@coroutineScope false
+            if (!work.await() || url.value != link || selection.value.session != session)
+                return@coroutineScope false
             selection.update { it.copy(complete = true) }
             true
         } finally {
@@ -292,7 +335,12 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun enqueue(media: Preview, selected: Set<Int>, options: DownloadConfig, skip: Boolean) {
+    internal fun enqueue(
+        media: Preview,
+        selected: PlaylistSelection?,
+        options: DownloadConfig,
+        skip: Boolean,
+    ) {
         val mode = options.mode
         val dest = options.folder
         val group =
@@ -317,15 +365,30 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
             )
         viewModelScope.launch {
             if (media.playlist) {
-                val entries = media.entries.filterIndexed { i, _ -> i in selected }
-                if (entries.isEmpty() && !media.summary) return@launch
-                queue.addPlaylist(
-                    template.copy(
-                        cursor = entries.size,
-                        stage = if (media.summary) Stage.Queued else Stage.Listed,
-                    ),
-                    entries,
-                )
+                if (selected != null) {
+                    if (selected.count == 0) return@launch
+                    try {
+                        val cache = app.picker.await()
+                        cache.enqueueSelection(queue, template, selected)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        message("Could not queue the selection. Reload the playlist and try again.")
+                        return@launch
+                    }
+                } else {
+                    val entries =
+                        withContext(Dispatchers.Default) {
+                            media.entries.filter { validUrl(it.url) }
+                        }
+                    if (entries.isEmpty() && !media.summary) return@launch
+                    queue.addPlaylist(
+                        template.copy(
+                            cursor = entries.size,
+                            stage = if (media.summary) Stage.Queued else Stage.Listed,
+                        ),
+                        entries,
+                    )
+                }
             } else {
                 val entry = media.entries.single()
                 queue.insert(

@@ -26,6 +26,12 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
+import androidx.paging.compose.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -239,6 +245,7 @@ fun Configuration(
     dismiss: () -> Unit,
     submit: (DownloadConfig) -> Unit,
     selectVideos: () -> Unit,
+    picking: Boolean,
 ) {
     val prefs by model.prefs.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(if (video) Mode.Video else Mode.Music) }
@@ -291,7 +298,7 @@ fun Configuration(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 MediaHeading(media)
-                if (media.summary) TextButton(selectVideos) { Text("Select videos") }
+                if (media.summary && !picking) TextButton(selectVideos) { Text("Select videos") }
                 ModeSelector(mode) { mode = it }
                 Text("Output format", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -393,7 +400,7 @@ fun Configuration(
                     IconButton(dismiss) { Icon(Icons.Outlined.Close, "Close") }
                     Text(
                         when {
-                            media.summary -> media.itemLabel
+                            media.summary && !picking -> media.itemLabel
                             media.playlist -> format.uppercase()
                             format == "original" -> "Original"
                             else -> qualityLabel(quality)
@@ -412,7 +419,7 @@ fun Configuration(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                     ) {
                         Text(
-                            if (media.summary) "Download all"
+                            if (media.summary && !picking) "Download all"
                             else if (media.playlist) "Download $count"
                             else if (format == "original") "Download"
                             else "Download ${format.uppercase()}",
@@ -426,12 +433,11 @@ fun Configuration(
 }
 
 @Composable
-fun ColumnScope.Playlist(
+internal fun ColumnScope.Playlist(
     model: AsterModel,
     media: Preview,
     mode: Mode,
-    selected: Set<Int>,
-    select: (Set<Int>) -> Unit,
+    selection: PlaylistSelection,
     skip: Boolean,
     onSkip: (Boolean) -> Unit,
     back: () -> Unit,
@@ -443,31 +449,65 @@ fun ColumnScope.Playlist(
     BackHandler { back() }
     val prefs by model.prefs.collectAsStateWithLifecycle()
     val destination = prefs[mode.folderKey()].orEmpty()
-    val keys by
-        remember(mode, destination) { model.app.queue.archivedKeys(mode, destination) }
-            .collectAsStateWithLifecycle(emptyList())
-    val archived = remember(keys) { keys.toSet() }
+    val archived by
+        remember(mode, destination) {
+                model.app.queue
+                    .archivedKeys(mode, destination)
+                    .map { it.toSet() }
+                    .flowOn(Dispatchers.Default)
+            }
+            .collectAsStateWithLifecycle(emptySet())
     var search by rememberSaveable { mutableStateOf("") }
     var options by rememberSaveable { mutableStateOf(false) }
-    val entries = media.entries
-    val shown =
-        remember(media, search, options) {
-            entries.indices.filter { !options || entries[it].title.contains(search, true) }
+    val filter = if (options) search else ""
+    var query by remember { mutableStateOf(filter) }
+    val scroll = rememberLazyListState()
+    LaunchedEffect(filter) {
+        if (filter != query) {
+            if (filter.isNotEmpty()) delay(180)
+            query = filter
+            scroll.scrollToItem(0)
         }
+    }
+    val pages =
+        remember(model, selection.session, query) { model.pickerPages(selection.session, query) }
+            .collectAsLazyPagingItems()
+    val scope = rememberCoroutineScope()
+    var changing by remember { mutableStateOf(false) }
+    fun change(action: PickAction) {
+        if (changing) return
+        changing = true
+        scope.launch {
+            try {
+                model.chooseVideos(action, filter)
+            } catch (e: android.database.sqlite.SQLiteException) {
+                model.message("Could not update the selection. Try again.")
+            } finally {
+                changing = false
+            }
+        }
+    }
     Row(Modifier.heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Spacer(Modifier.weight(1f))
         Text(
-            if (loading) "${entries.size} loaded" else "${selected.size} selected",
+            if (loading) "${selection.loaded} loaded" else "${selection.count} selected",
             style = asterType.labelSmall,
         )
         IconToggleButton(options, { options = it }) {
             Icon(Icons.Outlined.Tune, "Playlist options")
         }
     }
-    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { MediaHeading(media) }
-        if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+    LazyColumn(
+        Modifier.weight(1f),
+        state = scroll,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "heading", contentType = "heading") { MediaHeading(media) }
+        if (loading || changing || query != filter || pages.loadState.refresh is LoadState.Loading)
+            item(key = "loading", contentType = "loading") {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
         if (failed)
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -475,7 +515,7 @@ fun ColumnScope.Playlist(
                     TextButton(retry) { Text("Retry") }
                 }
             }
-        item {
+        item(key = "options", contentType = "options") {
             Reveal(options) {
                 TextField(
                     search,
@@ -490,16 +530,10 @@ fun ColumnScope.Playlist(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(if (loading || failed) "Select loaded" else "Select all") {
-                    select(selected + shown.filter { validUrl(entries[it].url) })
+                    change(PickAction.All)
                 }
-                Pill("Clear selection") { select(selected - shown.toSet()) }
-                if (options)
-                    Pill("Invert") {
-                        select(
-                            (selected - shown.toSet()) +
-                                shown.filter { it !in selected && validUrl(entries[it].url) }
-                        )
-                    }
+                Pill("Clear selection") { change(PickAction.Clear) }
+                if (options) Pill("Invert") { change(PickAction.Invert) }
                 if (options) Pill("Skip downloaded", skip) { onSkip(!skip) }
             }
             Reveal(options) {
@@ -515,13 +549,32 @@ fun ColumnScope.Playlist(
                 }
             }
         }
-        if (shown.isEmpty() && !loading && !failed) item { Text("No matching items") }
-        items(shown, key = { it }) { i ->
-            val entry = entries[i]
+        if (pages.loadState.hasError)
+            item { TextButton(pages::retry) { Text("Retry loading videos") } }
+        else if (
+            pages.itemCount == 0 &&
+                !loading &&
+                !failed &&
+                pages.loadState.refresh is LoadState.NotLoading &&
+                query == filter
+        )
+            item { Text("No matching items") }
+        items(
+            count = pages.itemCount,
+            key = pages.itemKey { it.position },
+            contentType = { "video" },
+        ) { index ->
+            val row = pages[index]
+            if (row == null) {
+                Spacer(Modifier.height(64.dp))
+                return@items
+            }
+            val i = row.position
+            val entry = row.entry
             val downloaded = entry.key in archived
-            val checked = i in selected
+            val checked = i in selection
             fun toggle() {
-                select(if (checked) selected - i else selected + i)
+                model.toggleVideo(selection.session, i)
             }
             Row(
                 Modifier.fillMaxWidth()
@@ -532,14 +585,16 @@ fun ColumnScope.Playlist(
                         palette.primary.copy(alpha = if (checked) .22f else .05f),
                         androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     )
-                    .clickable(enabled = validUrl(entry.url)) { toggle() }
+                    .clickable(enabled = row.available && !changing) { toggle() }
                     .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Artwork(entry.thumbnail, Modifier.size(64.dp, 44.dp))
+                Artwork(entry.thumbnail, Modifier.size(64.dp, 44.dp), scrolling = scroll)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(
-                        "%02d  %s".format(i + 1, entry.title),
+                        remember(i, entry.title) {
+                            (i + 1).toString().padStart(2, '0') + "  " + entry.title
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -548,7 +603,7 @@ fun ColumnScope.Playlist(
                         listOfNotNull(
                                 if (entry.duration > 0) duration(entry.duration) else null,
                                 if (downloaded) "Downloaded"
-                                else if (!validUrl(entry.url)) "Unavailable" else null,
+                                else if (!row.available) "Unavailable" else null,
                             )
                             .joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
@@ -556,7 +611,7 @@ fun ColumnScope.Playlist(
                 }
                 if (downloaded)
                     Icon(Icons.Outlined.CheckCircle, "Downloaded", tint = palette.primary)
-                Checkbox(checked, { toggle() }, enabled = validUrl(entry.url))
+                Checkbox(checked, { toggle() }, enabled = row.available && !changing)
             }
         }
     }
@@ -570,18 +625,18 @@ fun ColumnScope.Playlist(
         Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(Icons.Outlined.Close, "Close selection") }
             Text(
-                "${selected.size} selected",
+                "${selection.count} selected",
                 Modifier.weight(1f),
                 style = asterType.labelMedium,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             ActionButton(
                 next,
-                enabled = selected.isNotEmpty(),
+                enabled = selection.count > 0 && !changing,
                 modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp),
             ) {
-                ActionLabel(Icons.Outlined.Download, "Download ${selected.size}")
+                ActionLabel(Icons.Outlined.Download, "Download ${selection.count}")
             }
         }
     }

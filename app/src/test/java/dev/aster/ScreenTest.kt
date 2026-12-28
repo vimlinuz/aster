@@ -250,7 +250,7 @@ class ScreenTest {
         capture()
         // An idle queue must persist only the header and leave discovery to the service.
         val options = DownloadConfig(Mode.Video, "mp4", 720, "", "", MetadataOption.legacy, true)
-        model.enqueue(summary, emptySet(), options, true)
+        model.enqueue(summary, null, options, true)
         val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
         while (model.page.value != 1) {
             check(System.nanoTime() < deadline)
@@ -465,6 +465,7 @@ class ScreenTest {
         settled()
         // Fixed 360 x 800 mdpi viewport. Select items, then Download selected.
         tap(180f, 640f)
+        awaitRow("Download 18")
         capture()
         val windows = android.view.inspector.WindowInspector.getGlobalWindowViews().size
         tap(260f, 755f)

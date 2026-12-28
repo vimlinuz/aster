@@ -503,28 +503,11 @@ private fun ColumnScope.Home(
     val preview by model.preview.collectAsStateWithLifecycle()
     val status by model.status.collectAsStateWithLifecycle()
     var configure by rememberSaveable(url) { mutableStateOf(false) }
-    var initialSelection by
-        rememberSaveable(
-            preview,
-            stateSaver =
-                androidx.compose.runtime.saveable.Saver<Set<Int>, IntArray>(
-                    save = { it.toIntArray() },
-                    restore = { it.toSet() },
-                ),
-        ) {
-            mutableStateOf(
-                preview
-                    ?.entries
-                    ?.mapIndexedNotNull { i, item -> i.takeIf { validUrl(item.url) } }
-                    ?.toSet()
-                    .orEmpty()
-            )
-        }
     var skip by rememberSaveable(preview) { mutableStateOf(true) }
-    val picking = playlist && preview?.summary == true
+    val picking = playlist && preview?.playlist == true
     val selection by model.selection.collectAsStateWithLifecycle()
-    val selected = if (picking) selection.selected else initialSelection
-    val media = if (picking) preview?.copy(entries = selection.entries) else preview
+    val media = preview
+    val count = if (picking) selection.count else media?.entries?.size ?: 0
     LaunchedEffect(preview) { if (preview == null) showPlaylist(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -534,7 +517,7 @@ private fun ColumnScope.Home(
     fun submit(options: DownloadConfig) {
         if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         val source = media ?: return
-        model.enqueue(source, selected, options, skip)
+        model.enqueue(source, selection.takeIf { picking }, options, skip)
         configure = false
         showPlaylist(false)
     }
@@ -546,22 +529,20 @@ private fun ColumnScope.Home(
     PlaylistNavigation(media != null && playlist, { it }) { selecting ->
         if (selecting) {
             val source = preview ?: return@PlaylistNavigation
-            val selectingSummary = source.summary
             var failed by remember(url) { mutableStateOf(false) }
-            if (playlist && selectingSummary && !selection.complete && !failed) {
-                LaunchedEffect(url) { if (!model.selectVideos(url)) failed = true }
+            if (playlist && !selection.complete && !failed) {
+                LaunchedEffect(url) { if (!model.selectVideos(url, source)) failed = true }
             }
             Playlist(
                 model,
-                if (selectingSummary) source.copy(entries = selection.entries) else source,
+                source,
                 mode,
-                if (selectingSummary) selection.selected else initialSelection,
-                { if (picking) model.chooseVideos(it) else initialSelection = it },
+                selection,
                 skip,
                 { skip = it },
                 { showPlaylist(false) },
                 {
-                    if (picking) model.chooseVideos(selected)
+                    model.freezeSelection()
                     configure = true
                 },
                 loading = picking && !selection.complete && !failed,
@@ -576,7 +557,7 @@ private fun ColumnScope.Home(
                         url,
                         mode,
                         { mode = it },
-                        selected.size,
+                        count,
                         ::selectVideos,
                         { configure = true },
                     ) {
@@ -603,10 +584,11 @@ private fun ColumnScope.Home(
             model,
             media,
             mode == Mode.Video,
-            selected.size,
+            count,
             { configure = false },
             ::submit,
             ::selectVideos,
+            picking,
         )
 }
 
