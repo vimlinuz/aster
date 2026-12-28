@@ -283,8 +283,8 @@ class ScreenTest {
             )
             looper.idleFor(Duration.ofMillis(500))
         }
-        // Theme, default media type and download directories should each open one panel.
-        for (y in listOf(155f, 470f, 540f)) {
+        // Theme, app icon, default media type and download directories should each open one panel.
+        for (y in listOf(155f, 223f, 538f, 608f)) {
             tap(120f, y)
             check(inspector().size == baseWindows + 1)
             back()

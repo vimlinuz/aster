@@ -35,6 +35,26 @@ data class PlaylistSelection(
 
 class AsterModel(application: Application) : AndroidViewModel(application) {
     val app = application as Aster
+    internal val launcherIcon = MutableStateFlow<LauncherIcon?>(null)
+
+    internal fun loadIcon() {
+        viewModelScope.launch(Dispatchers.IO) { launcherIcon.value = LauncherIcon.current(app) }
+    }
+
+    internal fun changeIcon(icon: LauncherIcon) {
+        if (launcherIcon.value == icon) return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { icon.applyTo(app) }
+                launcherIcon.value = icon
+            } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
+                loadIcon()
+                message("Could not change the app icon.")
+            }
+        }
+    }
+
     internal val localFiles = MutableStateFlow<List<LocalMedia>>(emptyList())
     internal val readingFiles = MutableStateFlow(false)
     internal val requestedConversionMode = MutableStateFlow<Mode?>(null)

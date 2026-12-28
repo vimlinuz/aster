@@ -141,6 +141,10 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   Rate and destination changes apply to future transfers and newly queued
   items respectively. The foreground notification remains required while
   running. Android controls its visibility.
+- **Settings → Appearance → App icon** changes the launcher icon independently
+  of the app theme. Follow system uses the phone’s light or dark theme. You can
+  also choose Light or Dark. Some launchers cache icons or apply their own colors,
+  and switching icons may require adding the Home screen shortcut again.
 - Default folders are `Music/Aster/` and `Movies/Aster/`. The system folder
   picker grants ongoing access to custom trees. Open or share a completed
   file through Android. Removing its history leaves the file and duplicate

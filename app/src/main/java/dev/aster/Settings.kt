@@ -21,15 +21,34 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+private fun IconSample(icon: LauncherIcon) {
+    val resources = LocalResources.current
+    val resource =
+        if (icon == LauncherIcon.System) {
+            if (isSystemInDarkTheme()) LauncherIcon.Dark.drawable else LauncherIcon.Light.drawable
+        } else icon.drawable
+    Spacer(
+        Modifier.size(38.dp).drawWithCache {
+            val image = resources.getDrawable(resource, null)
+            image.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+            onDrawBehind { image.draw(drawContext.canvas.nativeCanvas) }
+        }
+    )
+}
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
@@ -46,6 +65,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 
 @Composable
 fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
+    val launcher by model.launcherIcon.collectAsStateWithLifecycle()
+    LaunchedEffect(model) { model.loadIcon() }
     var dialog by rememberSaveable { mutableStateOf("") }
     val mode = if (prefs[defaultVideo] == true) Mode.Video else Mode.Music
     val pickerMusic = folderPicker(model) { model.set(musicFolder, it) }
@@ -72,6 +93,14 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
                     prefs[theme] ?: "Follow system",
                     { dialog = "Theme" },
                 )
+                Setting(
+                    Icons.Outlined.Apps,
+                    "App icon",
+                    launcher?.label.orEmpty(),
+                    { dialog = "App icon" },
+                ) {
+                    launcher?.let { IconSample(it) }
+                }
                 toggle(
                     black,
                     Icons.Outlined.DarkMode,
@@ -202,6 +231,7 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
         if (
             dialog in
                 listOf(
+                    "App icon",
                     "Download metadata",
                     "Theme",
                     "Defaults",
@@ -216,6 +246,40 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
                     style = asterType.titleMedium,
                 )
                 when (dialog) {
+                    "App icon" -> {
+                        SheetGroup {
+                            Column(Modifier.selectableGroup()) {
+                                LauncherIcon.entries.forEach { icon ->
+                                    val chosen = icon == launcher
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .selectable(chosen, role = Role.RadioButton) {
+                                                model.changeIcon(icon)
+                                                close()
+                                            }
+                                            .heightIn(min = 64.dp)
+                                            .padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        IconSample(icon)
+                                        Text(
+                                            icon.label,
+                                            Modifier.weight(1f),
+                                            style = asterType.bodyLarge,
+                                        )
+                                        RadioButton(chosen, null)
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            "Follow system uses your phone’s theme. Your launcher may take a moment to update or apply its own icon colors.",
+                            Modifier.padding(top = 12.dp),
+                            style = asterType.bodySmall,
+                            color = palette.onSurfaceVariant,
+                        )
+                    }
                     "Download metadata" -> {
                         var choices by rememberSaveable {
                             mutableIntStateOf(prefs.downloadMetadata())
