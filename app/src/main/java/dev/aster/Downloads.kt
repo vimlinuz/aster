@@ -18,9 +18,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.flowWithLifecycle
 import androidx.paging.LoadState
+import androidx.paging.PagingData
 import androidx.paging.compose.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 
 @Composable
 fun Transfer(
@@ -33,8 +41,12 @@ fun Transfer(
     val stage = saved.stage
     val task =
         if (stage.active) {
-            val live by model.app.liveTransfers.collectAsStateWithLifecycle()
-            live[saved.id]?.takeIf { it.stage == stage } ?: saved
+            val live = model.app.liveTransfers.collectAsStateWithLifecycle()
+            val current by
+                remember(live, saved.id, stage) {
+                    derivedStateOf { live.value[saved.id]?.takeIf { it.stage == stage } }
+                }
+            current ?: saved
         } else saved
     Row(
         Modifier.fillMaxWidth(),
@@ -88,8 +100,11 @@ fun Transfer(
     if (stage.active) {
         Spacer(Modifier.height(12.dp))
         val bar = Modifier.fillMaxWidth().height(6.dp)
-        if (task.percent < 0) LinearProgressIndicator(bar)
-        else SmoothProgress(task.percent / 100f, bar)
+        if (task.percent < 0) {
+            val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            if (state.isAtLeast(Lifecycle.State.STARTED)) LinearProgressIndicator(bar)
+            else Spacer(bar)
+        } else SmoothProgress(task.percent / 100f, bar)
         if (!small) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -126,34 +141,57 @@ private fun QueueSpeed(model: AsterModel) {
     }
 }
 
+// Hold the next Room generation until this tab is visible. Keep the current
+// presenter and scroll anchor instead of rebuilding the pager on each visit.
 @Composable
-fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false) {
-    val list by model.queueStatus.collectAsStateWithLifecycle(QueueStatus())
+private fun Flow<PagingData<Task>>.visiblePages(): LazyPagingItems<Task> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return remember(this, lifecycle) {
+            onEach { lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) } }
+        }
+        .collectAsLazyPagingItems()
+}
+
+@Composable
+fun Downloads(
+    model: AsterModel,
+    history: Boolean = false,
+    mini: Boolean = false,
+    detail: Long? = null,
+    openDetail: (Long?) -> Unit = {},
+) {
+    val list =
+        if (history) QueueStatus()
+        else model.queueStatus.collectAsStateWithLifecycle(QueueStatus()).value
     var deleting by remember { mutableStateOf<Task?>(null) }
     var filter by
         rememberSaveable(history) {
             mutableStateOf(if (history) DownloadFilter.Completed else DownloadFilter.All)
         }
-    var detail by rememberSaveable(history) { mutableStateOf<Long?>(null) }
-    val overview = remember(model, filter) { model.downloads(filter) }.collectAsLazyPagingItems()
+    val currentDetail by rememberUpdatedState(detail)
+    val overview = remember(model, filter) { model.downloads(filter) }.visiblePages()
     val overviewScroll = key(filter) { rememberLazyListState() }
     var opened by remember { mutableStateOf<Task?>(null) }
-    BackHandler(detail != null) { detail = null }
+    BackHandler(detail != null) { openDetail(null) }
     PlaylistNavigation(detail, { it != null }) { parentId ->
         var header by remember(parentId) { mutableStateOf(opened?.takeIf { it.id == parentId }) }
-        val stats by model.playlistStats.collectAsStateWithLifecycle(emptyMap())
+        val stats =
+            if (history) emptyMap()
+            else model.playlistStats.collectAsStateWithLifecycle(emptyMap()).value
         val active = list.running || list.queued
         if (parentId != null) {
-            LaunchedEffect(parentId) {
-                model.app.queue.observeTask(parentId).collect { parent ->
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(parentId, lifecycle) {
+                model.app.queue.observeTask(parentId).flowWithLifecycle(lifecycle).collect { parent
+                    ->
                     if (parent == null || parent.stage == Stage.Archived) {
-                        if (detail == parentId) detail = null
+                        if (currentDetail == parentId) openDetail(null)
                     } else header = parent
                 }
             }
 
             Row(Modifier.heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ detail = null }) {
+                IconButton({ openDetail(null) }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to downloads")
                 }
                 Text("Playlist", Modifier.weight(1f), style = asterType.titleLarge)
@@ -175,7 +213,7 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
         if (!history && list.running) QueueSpeed(model)
         val shown =
             if (parentId == null) overview
-            else remember(model, parentId) { model.children(parentId) }.collectAsLazyPagingItems()
+            else remember(model, parentId) { model.children(parentId) }.visiblePages()
         val states = shown.loadState
         val instant = LocalReducedMotion.current
         val filterFade = remember { Animatable(1f) }
@@ -274,10 +312,10 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                     return@items
                 }
                 if (task.cursor != null) {
-                    Box(if (instant) Modifier else Modifier.animateItem()) {
+                    Box(if (instant) Modifier else Modifier.animateItem(fadeInSpec = null)) {
                         PlaylistCard(model, task, stats[task.batch]) {
                             opened = task
-                            detail = task.id
+                            openDetail(task.id)
                         }
                     }
                     return@items
@@ -290,7 +328,9 @@ fun Downloads(model: AsterModel, history: Boolean = false, mini: Boolean = false
                         if (stage == Stage.Failed)
                             BorderStroke(1.dp, palette.error.copy(alpha = .32f))
                         else glassEdge,
-                    modifier = (if (instant) Modifier else Modifier.animateItem()).fillMaxWidth(),
+                    modifier =
+                        (if (instant) Modifier else Modifier.animateItem(fadeInSpec = null))
+                            .fillMaxWidth(),
                 ) {
                     // Collapse in place without retaining a second set of actions during exit.
                     Column(
