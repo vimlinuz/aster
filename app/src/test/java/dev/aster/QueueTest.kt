@@ -28,6 +28,64 @@ class QueueTest {
     private val row = Task(1, "https://example.org/a", "A", "site:a", Mode.Music, "", "playlist")
 
     @Test
+    fun pickerSearchAndQueueStayWindowedAndPreserveOrder() = runBlocking {
+        val db = open()
+        val temp = PickerDatabase.open(RuntimeEnvironment.getApplication())
+        val picker = temp.picker()
+        val queue = db.queue()
+        try {
+            var snapshot = PlaylistSelection()
+            val session = snapshot.session
+            for (block in (0 until 5000).chunked(96)) {
+                val rows = block.map { index ->
+                    val title = if (index % 20 == 0) "ÉCHO %_ $index" else "Song $index"
+                    PickerRow(
+                        session,
+                        index,
+                        Entry(title, if (index == 0) "" else row.url, "id$index"),
+                    )
+                }
+                picker.insert(rows)
+                snapshot = snapshot.append(rows)
+            }
+            assertEquals(4999, snapshot.count)
+            val window =
+                picker.pages(session).load(PagingSource.LoadParams.Refresh(4500, 48, true))
+                    as PagingSource.LoadResult.Page
+            assertEquals(48, window.data.size)
+            assertEquals(4500, window.data.first().position)
+            val query = "écho %_"
+            val results =
+                picker.search(session, query).load(PagingSource.LoadParams.Refresh(null, 24, true))
+                    as PagingSource.LoadResult.Page
+            assertEquals(250, results.data.size + results.itemsAfter)
+            val matched = picker.matches(session, query, snapshot.loaded)
+            assertEquals(249, matched.size)
+            val cleared =
+                snapshot.change(PickAction.Clear, picker.matches(session, "", snapshot.loaded))
+            val chosen = cleared.change(PickAction.Invert, matched)
+            assertEquals(249, chosen.count)
+            assertEquals(4999, snapshot.count)
+            val parent = row.copy(stage = Stage.Listed, cursor = chosen.count)
+            picker.enqueueSelection(queue, parent, chosen)
+            assertEquals("id20", queue.get(2)!!.key)
+            assertEquals("id4980", queue.get(250)!!.key)
+            assertEquals(249, queue.stats(1).first().single().queued)
+            assertTrue(queue.stats(2).first().isEmpty())
+            picker.discard(session)
+            assertTrue(picker.matches(session, "", 5000).isEmpty())
+            val failed = runCatching {
+                picker.enqueueSelection(queue, parent.copy(id = 251), chosen)
+            }
+            assertTrue(failed.isFailure)
+            assertNull(queue.get(251))
+        } finally {
+            temp.close()
+            db.close()
+        }
+    }
+
+    @Test
     fun playlistSectionsMatchCountsAndOnlyRestartTheirOwnChildren() = runBlocking {
         val db = open()
         val q = db.queue()
