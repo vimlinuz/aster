@@ -89,7 +89,8 @@ fun Settings(model: AsterModel, prefs: Preferences, mini: Boolean = false) {
                 Setting(
                     Icons.Outlined.Tune,
                     "Defaults",
-                    "$mode • ${mode.extension.uppercase()} (Best available)",
+                    if (mode == Mode.Music) "Music • Original audio"
+                    else "Video • MP4 (Best available)",
                     { dialog = "Defaults" },
                 )
                 Setting(

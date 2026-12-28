@@ -4,7 +4,11 @@ import java.net.URI
 
 enum class Mode(val extension: String, val folder: String, val mime: String) {
     Music("mp3", "Music/Aster/", "audio/mpeg"),
-    Video("mp4", "Movies/Aster/", "video/mp4"),
+    Video("mp4", "Movies/Aster/", "video/mp4");
+
+    // Keep extension as the legacy fallback for tasks saved before format selection.
+    val defaultFormat
+        get() = if (this == Music) "original" else extension
 }
 
 enum class Stage {
@@ -102,7 +106,7 @@ object DownloadOptions {
     fun arguments(
         mode: Mode,
         rate: Int,
-        format: String = mode.extension,
+        format: String = mode.defaultFormat,
         quality: Int = 0,
         embed: Boolean = true,
         fragments: Int = 4,
@@ -167,7 +171,7 @@ fun downloadFailure(message: String?): String {
         "http error 403" in error -> "The site denied the download (403). Retry later."
         "http error 429" in error -> "Too many requests (429). Wait before retrying."
         "requested format is not available" in error ->
-            "Format unavailable. Try a different quality."
+            "Format unavailable. Try another format or quality."
         "sign in" in error -> "The site requires sign-in to download this media."
         "no space" in error -> "Insufficient storage"
         "codec" in error -> "Codec incompatible with output container"

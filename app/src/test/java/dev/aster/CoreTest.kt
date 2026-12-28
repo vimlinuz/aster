@@ -80,7 +80,25 @@ class CoreTest {
     }
 
     @Test
-    fun music() {
+    fun musicDefaultsToOriginalWithoutChangingExistingTasks() {
+        val args = DownloadOptions.arguments(Mode.Music, 0)
+        assertFalse("-x" in args || "--audio-format" in args)
+        assertTrue(args[args.indexOf("-f") + 1].startsWith("bestaudio[ext=m4a]"))
+        val old =
+            Task(
+                url = "https://example.org/a",
+                title = "A",
+                key = "a",
+                mode = Mode.Music,
+                destination = "",
+                batch = "test",
+            )
+        assertEquals("mp3", old.extension)
+        assertEquals("audio/mp4", old.copy(format = "m4a").mime)
+    }
+
+    @Test
+    fun explicitMp3() {
         assertEquals(
             listOf(
                 "-f",
@@ -93,7 +111,7 @@ class CoreTest {
                 "--concurrent-fragments",
                 "4",
             ),
-            DownloadOptions.arguments(Mode.Music, 0).drop(DownloadOptions.shared.size),
+            DownloadOptions.arguments(Mode.Music, 0, "mp3").drop(DownloadOptions.shared.size),
         )
     }
 

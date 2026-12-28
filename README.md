@@ -140,25 +140,21 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
 
 ## Download configuration
 
-The defaults are shown below. Music also supports M4A, Opus and original
-audio streams (M4A, WebM, MP3 or Opus when available). Video also supports
+Music defaults to Original audio. Select MP3, M4A or Opus to request a
+specific output format and optional bitrate. Video also supports
 MKV and optional resolution limits. Playlist subfolders and numbering apply
 to the default storage folders. Duplicate checks use mode and destination,
 so use Download again to save another format of an archived item.
 
 **Music (default)**
 
-Select the best available audio stream, extract and convert it to MP3 using
-the highest-quality variable-bitrate encoding, embed the thumbnail as cover
-art, and embed available metadata.
-
-Equivalent `yt-dlp` flags:
+Keep the audio stream without re-encoding, preferring M4A, then WebM,
+MP3 or Opus. If the source only offers combined audio and video, select
+an explicit audio format to extract the audio. Cover art and metadata
+may still require FFmpeg.
 
 ```text
--f "bestaudio/best"
--x
---audio-format mp3
---audio-quality 0
+-f "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[ext=mp3]/bestaudio[ext=opus]"
 ```
 
 **Video**

@@ -448,7 +448,7 @@ private fun ColumnScope.Home(
                         submit(
                             DownloadConfig(
                                 mode,
-                                mode.extension,
+                                mode.defaultFormat,
                                 0,
                                 prefs[mode.folderKey()].orEmpty(),
                                 media.title,
@@ -770,7 +770,7 @@ private fun PreviewCard(
         )
         ModeSelector(mode, choose)
         Text(
-            "${mode.extension.uppercase()} · Best quality",
+            if (mode == Mode.Music) "Original audio · No conversion" else "MP4 · Best quality",
             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 20.dp),
             textAlign = TextAlign.Center,
             style = asterType.bodySmall,

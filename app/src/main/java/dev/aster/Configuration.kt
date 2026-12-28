@@ -75,7 +75,7 @@ fun Configuration(
 ) {
     val prefs by model.prefs.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(if (video) Mode.Video else Mode.Music) }
-    var format by rememberSaveable(mode) { mutableStateOf(mode.extension) }
+    var format by rememberSaveable(mode) { mutableStateOf(mode.defaultFormat) }
     var quality by rememberSaveable(mode) { mutableIntStateOf(0) }
     var folder by rememberSaveable(mode) { mutableStateOf(prefs[mode.folderKey()].orEmpty()) }
     var rememberFolder by rememberSaveable { mutableStateOf(true) }
@@ -136,7 +136,7 @@ fun Configuration(
                 ModeSelector(mode) { mode = it }
                 Text("Output format", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (if (music) listOf("mp3", "m4a", "opus", "original") else listOf("mp4", "mkv"))
+                    (if (music) listOf("original", "mp3", "m4a", "opus") else listOf("mp4", "mkv"))
                         .forEach { f ->
                             Pill(
                                 when (f) {
