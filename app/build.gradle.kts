@@ -47,6 +47,14 @@ android {
     sourceSets["main"].res.directories.add(engineResources.get().asFile.path)
     namespace = "dev.aster"
     compileSdk = 36
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
     defaultConfig {
         applicationId = "dev.aster"
         minSdk = 29

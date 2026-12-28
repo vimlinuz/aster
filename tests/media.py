@@ -36,23 +36,31 @@ def codecs(path):
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     with zipfile.ZipFile(sys.argv[1]) as archive:
-        for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64"):
-            root_lib = f"lib/{abi}/"
-            for binary in ("libqjs.so", "libpython.so"):
-                assert archive.read(root_lib + binary).startswith(b"\x7fELF")
-            with zipfile.ZipFile(
-                BytesIO(archive.read(root_lib + "libpython.zip.so"))
-            ) as runtime:
-                assert runtime.testzip() is None
-                names = set(runtime.namelist())
-                assert "usr/lib/quickjs/libquickjs.a" not in names
-                assert not any("/lib-dynload/_test" in name for name in names)
-                assert "usr/etc/tls/cert.pem" in names
-                for module in ("mutagen", "Cryptodome"):
-                    assert (
-                        f"usr/lib/python3.12/site-packages/{module}/__init__.py"
-                        in names
-                    )
+        abis = {
+            name.split("/")[1]
+            for name in archive.namelist()
+            if name.startswith("lib/") and name.endswith(".so")
+        }
+        assert len(abis) == 1, abis
+        abi = abis.pop()
+        assert abi in ("arm64-v8a", "armeabi-v7a"), abi
+        assert f"-{abi}-" in f"{Path(sys.argv[1]).stem}-", (
+            "APK filename and native libraries disagree"
+        )
+        root_lib = f"lib/{abi}/"
+        for binary in ("libqjs.so", "libpython.so", "libffmpeg.so", "libffprobe.so"):
+            assert archive.read(root_lib + binary).startswith(b"\x7fELF")
+        assert zipfile.is_zipfile(BytesIO(archive.read(root_lib + "libffmpeg.zip.so")))
+        with zipfile.ZipFile(
+            BytesIO(archive.read(root_lib + "libpython.zip.so"))
+        ) as runtime:
+            assert runtime.testzip() is None
+            names = set(runtime.namelist())
+            assert "usr/lib/quickjs/libquickjs.a" not in names
+            assert not any("/lib-dynload/_test" in name for name in names)
+            assert "usr/etc/tls/cert.pem" in names
+            for module in ("mutagen", "Cryptodome"):
+                assert f"usr/lib/python3.12/site-packages/{module}/__init__.py" in names
         resource = "res/raw/ytdlp"
         if resource not in archive.namelist():
             # Optimized APKs shorten paths but retain the Android resource name.
