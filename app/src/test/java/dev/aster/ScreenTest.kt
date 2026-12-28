@@ -126,13 +126,18 @@ class ScreenTest {
 
     @Test
     fun switchesTabsAndRendersPages() {
+        android.provider.Settings.Global.putFloat(
+            RuntimeEnvironment.getApplication().contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val model = ViewModelProvider(activity)[AsterModel::class.java]
         val root = activity.window.decorView
         val looper = Shadows.shadowOf(Looper.getMainLooper())
-        fun settled(): Bitmap {
-            looper.idleFor(Duration.ofMillis(600))
+        fun settled(waitMs: Long = 600): Bitmap {
+            repeat((waitMs / 16).toInt()) { looper.idleFor(Duration.ofMillis(16)) }
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
             return bitmap
@@ -149,19 +154,22 @@ class ScreenTest {
         }
         org.junit.Assert.assertTrue(settings.sameAs(settled()))
         model.page.value = 0
-        org.junit.Assert.assertTrue(home.sameAs(settled()))
+        // The decorative glass sculpture floats independently of the page transition.
+        fun controls(image: Bitmap) =
+            Bitmap.createBitmap(image, 0, 340, image.width, image.height - 340)
+        org.junit.Assert.assertTrue(controls(home).sameAs(controls(settled())))
         // Repeat with reduced motion in the same activity so both paths use the same window.
         val pages = mutableListOf<Bitmap>()
-        fun applyTheme(name: String) {
+        fun applyTheme(name: String, reduced: Boolean = true) {
             runBlocking {
                 model.app.preferences.edit {
-                    it[reduceMotion] = true
+                    it[reduceMotion] = reduced
                     it[theme] = name
                 }
             }
             // DataStore runs on IO, independent of Robolectric's virtual clock.
             val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
-            while (model.prefs.value[theme] != name) {
+            while (model.prefs.value[theme] != name || model.prefs.value[reduceMotion] != reduced) {
                 check(System.nanoTime() < deadline) { "Theme was not applied: $name" }
                 looper.idle()
                 Thread.yield()
@@ -219,14 +227,14 @@ class ScreenTest {
         }
         model.page.value = 0
         looper.idleFor(Duration.ofMillis(500))
-        fun tap(x: Float, y: Float, view: android.view.View = root) {
+        fun tap(x: Float, y: Float, view: android.view.View = root, waitMs: Long = 600) {
             val t = android.os.SystemClock.uptimeMillis()
             for (a in 0..1) {
                 val event = android.view.MotionEvent.obtain(t, t + a * 30L, a, x, y, 0)
                 view.dispatchTouchEvent(event)
                 event.recycle()
             }
-            looper.idleFor(Duration.ofMillis(600))
+            repeat((waitMs / 16).toInt()) { looper.idleFor(Duration.ofMillis(16)) }
         }
         model.page.value = 4
         settled()
@@ -265,6 +273,35 @@ class ScreenTest {
             if (model.page.value == 1) break
             model.page.value = 1
         } while (true)
+        // Advance frame by frame here so a snap to either endpoint cannot pass as a push.
+        applyTheme("Dark", reduced = false)
+        settled()
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        fun headerFrame(): Bitmap {
+            looper.idleFor(Duration.ofMillis(16))
+            return Bitmap.createBitmap(root.width, 68, Bitmap.Config.ARGB_8888).also {
+                root.draw(Canvas(it))
+            }
+        }
+        try {
+            settled()
+            val overview = headerFrame()
+            tap(115f, 174f, waitMs = 0)
+            val opening = List(22) { headerFrame() }
+            settled()
+            val detail = headerFrame()
+            check(!detail.sameAs(overview))
+            check(opening.any { !it.sameAs(overview) && !it.sameAs(detail) })
+            activity.onBackPressedDispatcher.onBackPressed()
+            val closing = List(22) { headerFrame() }
+            check(closing.any { !it.sameAs(detail) && !it.sameAs(overview) })
+            settled()
+            check(overview.sameAs(headerFrame()))
+        } finally {
+            org.robolectric.shadows.ShadowChoreographer.setPaused(false)
+        }
+        applyTheme("Dark")
         // Reopen the cancelled playlist and wait for its first child to be paged in.
         settled()
         tap(115f, 174f)
