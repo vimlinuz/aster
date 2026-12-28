@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receive(intent: Intent) {
+        if (intent.action == "dev.aster.CONVERT") model.page.value = 2
         if (intent.action == Intent.ACTION_SEND)
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let(model::accept)
     }
@@ -137,8 +138,9 @@ internal fun Screens(model: AsterModel) {
                                     playlist = it
                                 }
                             1 -> Downloads(model)
-                            2 -> Downloads(model, history = true, mini = mini != null)
-                            3 -> Settings(model, prefs, mini != null)
+                            2 -> ConvertPage(model, mini != null)
+                            3 -> Downloads(model, history = true, mini = mini != null)
+                            4 -> Settings(model, prefs, mini != null)
                         }
                     }
                 }
@@ -230,6 +232,7 @@ private val tabs =
     listOf(
         "Home" to Icons.Outlined.Home,
         "Downloads" to Icons.Outlined.Download,
+        "Convert" to Icons.Outlined.Autorenew,
         "History" to Icons.Outlined.History,
         "Settings" to Icons.Outlined.Settings,
     )
@@ -238,7 +241,8 @@ private val tabs =
 private fun Dock(page: Int, modifier: Modifier, reduceMotion: Boolean, choose: (Int) -> Unit) {
     val density = LocalDensity.current
     val available = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val extra = (78 * density.fontScale).dp.takeIf { available >= 226.dp + it } ?: 0.dp
+    val extra =
+        (78 * density.fontScale).dp.takeIf { available >= (34 + 48 * tabs.size).dp + it } ?: 0.dp
     // The front moves first. The trailing edge catches up without overshooting the dock.
     val target = 48.dp * page
     val front =
@@ -768,7 +772,7 @@ private fun PreviewCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        ModeSelector(mode, choose)
+        ModeSelector(mode, choose = choose)
         Text(
             if (mode == Mode.Music) "Original audio · No conversion" else "MP4 · Best quality",
             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 20.dp),

@@ -35,6 +35,57 @@ data class PlaylistSelection(
 
 class AsterModel(application: Application) : AndroidViewModel(application) {
     val app = application as Aster
+    internal val localFiles = MutableStateFlow<List<LocalMedia>>(emptyList())
+    internal val readingFiles = MutableStateFlow(false)
+
+    internal fun addLocalFiles(uris: List<Uri>) {
+        viewModelScope.launch {
+            if (readingFiles.value) return@launch
+            readingFiles.value = true
+            try {
+                for (uri in uris.distinct()) {
+                    if (uri.scheme != "content" || localFiles.value.any { it.uri == uri }) continue
+                    val item =
+                        withContext(Dispatchers.IO) {
+                            val name =
+                                runCatching {
+                                        app.contentResolver
+                                            .query(
+                                                uri,
+                                                arrayOf(
+                                                    android.provider.OpenableColumns.DISPLAY_NAME
+                                                ),
+                                                null,
+                                                null,
+                                                null,
+                                            )
+                                            ?.use {
+                                                if (it.moveToFirst()) it.getString(0) else null
+                                            }
+                                    }
+                                    .getOrNull() ?: "Media"
+                            val length =
+                                runCatching {
+                                        android.media.MediaMetadataRetriever().use {
+                                            it.setDataSource(app, uri)
+                                            it.extractMetadata(
+                                                    android.media.MediaMetadataRetriever
+                                                        .METADATA_KEY_DURATION
+                                                )
+                                                ?.toLongOrNull()
+                                        }
+                                    }
+                                    .getOrNull() ?: 0L
+                            LocalMedia(uri, name, length)
+                        }
+                    localFiles.update { (it + item).distinctBy { file -> file.uri } }
+                }
+            } finally {
+                readingFiles.value = false
+            }
+        }
+    }
+
     private val queue = app.queue
     val activeTask = queue.observeActive().distinctUntilChanged()
     val queueStatus = queue.observeStatus().distinctUntilChanged()

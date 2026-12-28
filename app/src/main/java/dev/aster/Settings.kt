@@ -305,7 +305,7 @@ fun folderPicker(model: AsterModel, onPick: (String) -> Unit) =
     }
 
 @Composable
-fun ModeSelector(mode: Mode, choose: (Mode) -> Unit) {
+fun ModeSelector(mode: Mode, musicLabel: String = "Music", choose: (Mode) -> Unit) {
     Surface(
         color = if (darkSurface) glass else palette.surfaceContainerHigh.copy(alpha = .78f),
         border = glassEdge,
@@ -320,7 +320,7 @@ fun ModeSelector(mode: Mode, choose: (Mode) -> Unit) {
                         Modifier.weight(1f).heightIn(min = 48.dp),
                         contentPadding = PaddingValues(4.dp),
                     ) {
-                        ActionLabel(icon, m.name)
+                        ActionLabel(icon, if (m == Mode.Music) musicLabel else m.name)
                     }
                 else
                     TextButton(
@@ -328,7 +328,7 @@ fun ModeSelector(mode: Mode, choose: (Mode) -> Unit) {
                         Modifier.weight(1f).heightIn(min = 48.dp),
                         contentPadding = PaddingValues(4.dp),
                     ) {
-                        ActionLabel(icon, m.name)
+                        ActionLabel(icon, if (m == Mode.Music) musicLabel else m.name)
                     }
             }
         }

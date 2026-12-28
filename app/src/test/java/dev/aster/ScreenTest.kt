@@ -29,10 +29,10 @@ class ScreenTest {
             return bitmap
         }
         val home = settled()
-        model.page.value = 3
+        model.page.value = 4
         val settings = settled()
         org.junit.Assert.assertFalse(home.sameAs(settings))
-        for (target in listOf(1, 2, 0, 3)) {
+        for (target in listOf(1, 2, 3, 0, 4)) {
             model.page.value = target
             looper.idleFor(Duration.ofMillis(60))
         }
@@ -102,7 +102,7 @@ class ScreenTest {
             check(queue.next()?.quality == 720)
         }
         model.preview.value = full
-        for (page in 0..3) {
+        for (page in 0..4) {
             model.page.value = page
             capture()
         }

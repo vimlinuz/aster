@@ -124,6 +124,14 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   download and keeps partial data when possible. Resume
   starts another request against that data. An unavailable item fails
   independently. Retry it without repeating the entire batch.
+- **Convert** processes local files one at a time, independently of downloads.
+  Choose Audio to convert sound or extract it from video, or Video to change
+  containers, codecs, resolution or frame rate. Auto copies compatible streams.
+  Aster uses the first video and audio tracks and omits subtitles.
+  Keep space free for a temporary input copy and the converted file.
+  Cancelling stops the remaining batch and keeps completed files. The last
+  20 outputs are available to open or share on Convert. If Android stops
+  the service, select unfinished files again.
 - **History** lists completed files. Open the row menu to open, share,
   or delete a file, or to remove its history entry.
 - **Settings** controls the default mode, per-mode folders, theme, AMOLED
