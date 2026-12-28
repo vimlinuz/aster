@@ -219,16 +219,37 @@ class ScreenTest {
         }
         model.page.value = 0
         looper.idleFor(Duration.ofMillis(500))
-        fun tap(x: Float, y: Float) {
+        fun tap(x: Float, y: Float, view: android.view.View = root) {
             val t = android.os.SystemClock.uptimeMillis()
             for (a in 0..1) {
                 val event = android.view.MotionEvent.obtain(t, t + a * 30L, a, x, y, 0)
-                root.dispatchTouchEvent(event)
+                view.dispatchTouchEvent(event)
                 event.recycle()
             }
             looper.idleFor(Duration.ofMillis(600))
         }
+        model.page.value = 4
+        settled()
+        val inspector = { android.view.inspector.WindowInspector.getGlobalWindowViews() }
+        val baseWindows = inspector().size
+        fun back() {
+            val v = inspector().last()
+            for (a in 0..1) v.dispatchKeyEvent(
+                android.view.KeyEvent(a, android.view.KeyEvent.KEYCODE_BACK)
+            )
+            looper.idleFor(Duration.ofMillis(500))
+        }
+        // Theme, default media type and download directories should each open one panel.
+        for (y in listOf(155f, 470f, 540f)) {
+            tap(120f, y)
+            check(inspector().size == baseWindows + 1)
+            back()
+            check(inspector().size == baseWindows)
+        }
         model.page.value = 1
+        val first = runBlocking {
+            requireNotNull(queue.next()).also { queue.cancelBatch(it.batch) }
+        }
         // Wait for Room paging to deliver the group before opening its detail view.
         val ready = System.nanoTime() + Duration.ofSeconds(5).toNanos()
         do {
@@ -238,12 +259,34 @@ class ScreenTest {
                 Thread.yield()
             }
             settled()
-            tap(115f, 245f)
+            tap(115f, 174f)
             activity.onBackPressedDispatcher.onBackPressed()
             looper.idle()
             if (model.page.value == 1) break
             model.page.value = 1
         } while (true)
+        // Reopen the cancelled playlist and wait for its first child to be paged in.
+        settled()
+        tap(115f, 174f)
+        val childReady = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        do {
+            check(System.nanoTime() < childReady)
+            settled()
+            tap(302f, 230f)
+        } while (inspector().size == baseWindows)
+        // Remove the first cancelled entry without touching the rest of the group.
+        tap(124f, 744f, inspector().last())
+        check(inspector().size == baseWindows)
+        val removed = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (runBlocking { queue.get(first.id) } != null) {
+            check(System.nanoTime() < removed)
+            looper.idle()
+            Thread.yield()
+        }
+        check(runBlocking { queue.get(requireNotNull(first.parentId)) } != null)
+        activity.onBackPressedDispatcher.onBackPressed()
+        looper.idle()
+        check(model.page.value == 1)
         model.page.value = 0
         settled()
         // Fixed 360 x 800 mdpi viewport. Select items, then Download selected.
