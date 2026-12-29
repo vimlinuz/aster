@@ -210,3 +210,18 @@ internal fun Exception.downloadFailure() =
 // yt-dlp can print a specific error followed by a generic exit status.
 internal fun DownloadFailure.withWorkerError(line: String): DownloadFailure =
     classifyFailure(line).takeUnless { it == DownloadFailure.Unknown } ?: this
+
+internal fun Exception.previewMessage(): String {
+    val reason =
+        when (this) {
+            is java.net.SocketTimeoutException -> DownloadFailure.Timeout
+            is java.net.UnknownHostException,
+            is java.net.ConnectException -> DownloadFailure.Connection
+            else -> downloadFailure()
+        }
+    return when (reason) {
+        DownloadFailure.Denied -> "Site denied access (403). Check that the link is public."
+        DownloadFailure.Unknown -> "Could not read media. Check the link and connection."
+        else -> reason.summary
+    }
+}

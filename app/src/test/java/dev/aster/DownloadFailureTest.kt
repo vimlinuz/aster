@@ -5,6 +5,24 @@ import org.junit.Test
 
 class DownloadFailureTest {
     @Test
+    fun previewShowsSafeReasonsForExtractorAndNetworkFailures() {
+        val secret = "https://example.org/media?token=secret"
+        assertEquals(
+            "Media not found (404)",
+            DownloadException(classifyFailure("ERROR: HTTP Error 404: Not Found $secret"))
+                .previewMessage(),
+        )
+        assertEquals("Video is private", Exception("ERROR: Private video $secret").previewMessage())
+        assertEquals("Connection timed out", java.net.SocketTimeoutException().previewMessage())
+        assertEquals(
+            "Connection interrupted",
+            java.net.UnknownHostException(secret).previewMessage(),
+        )
+        assertTrue(Exception("HTTP Error 403").previewMessage().contains("denied access"))
+        assertFalse(Exception(secret).previewMessage().contains("secret"))
+    }
+
+    @Test
     fun workerRetainsOnlyTheRecognizedCauseAcrossGenericExitLines() {
         val reason =
             DownloadFailure.Unknown.withWorkerError("ERROR: Private video https://host/secret")
