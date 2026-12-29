@@ -23,7 +23,7 @@
       buildToolsVersion = "36.0.0";
       sdk =
         (pkgs.androidenv.composeAndroidPackages {
-          platformVersions = [ "36" ];
+          platformVersions = [ "37.1" ];
           buildToolsVersions = [ buildToolsVersion ];
           includeEmulator = false;
         }).androidsdk;

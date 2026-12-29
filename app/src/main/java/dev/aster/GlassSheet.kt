@@ -27,7 +27,11 @@ private fun SheetWindow(
     if (!instant) {
         ModalBottomSheet(
             onDismissRequest = dismiss,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState =
+                rememberBottomSheetState(
+                    initialValue = SheetValue.Hidden,
+                    enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                ),
             containerColor = Color.Transparent,
             contentColor = palette.onSurface,
             shape = RectangleShape,

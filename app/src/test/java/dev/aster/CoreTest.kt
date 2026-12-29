@@ -254,7 +254,7 @@ class CoreTest {
         val cleanup = IOException("provider unavailable")
         val failure =
             assertThrows(IOException::class.java) {
-                publishNew({ Unit }, { throw cleanup }) { throw write }
+                publishNew({}, { throw cleanup }) { throw write }
             }
         assertSame(write, failure)
         assertSame(cleanup, failure.suppressed.single())

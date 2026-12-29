@@ -9,7 +9,7 @@ may fetch artwork before you press Download.
 ## Install and build
 
 Aster requires Android 10 (API 29) or newer with **64-bit ARM** support
-and targets API 36. Each build produces one **arm64-v8a** APK with Python,
+and targets API 37. Each build produces one **arm64-v8a** APK with Python,
 QuickJS and FFmpeg. To check compatibility, run
 `adb shell getprop ro.product.cpu.abilist64` and look for `arm64-v8a`.
 
@@ -44,7 +44,7 @@ Enable USB debugging and authorize your own device for the last step. Use
 Android and allow installation from your chosen file manager. With direnv
 and nix-direnv, review .envrc and run `direnv allow`.
 
-The shell provides JDK 21, SDK platform 36, Build Tools 36.0.0, platform
+The shell provides JDK 21, SDK platform 37.1, Build Tools 36.0.0, platform
 tools including ADB, Python and host FFmpeg. It selects the Nix-compatible
 aapt2 for Gradle. Native code comes prebuilt in AARs, so no local NDK build
 is required. Android Studio can open the root Gradle project with the same

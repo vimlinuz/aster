@@ -5,9 +5,9 @@ import java.security.MessageDigest
 import javax.imageio.ImageIO
 
 plugins {
-    id("com.android.application") version "9.4.1"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
-    id("com.google.devtools.ksp") version "2.3.9"
+    id("com.android.application") version "9.5.3"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    id("com.google.devtools.ksp") version "2.3.16"
 }
 
 // The Android wrapper's bundled extractor predates current YouTube formats.
@@ -86,11 +86,13 @@ android {
     sourceSets["main"].res.directories.add(engineResources.get().asFile.path)
     sourceSets["main"].res.directories.add(iconResources.get().asFile.path)
     namespace = "dev.aster"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     splits {
         abi {
             isEnable = true
             reset()
+            // Aster distributes only the ARM64 phone build.
+            //noinspection ChromeOsAbiSupport
             include("arm64-v8a")
             isUniversalApk = false
         }
@@ -98,7 +100,7 @@ android {
     defaultConfig {
         applicationId = "dev.aster"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 3
         buildConfigField("String", "ENGINE_SHA256", "\"$ytDlpSha256\"")
         versionName = "0.3.0"
@@ -127,9 +129,9 @@ android {
 }
 
 // Resolve the API 34 runtime through Gradle so test workers need no network access.
-val robolectricSdk by configurations.creating
-val prepareRobolectricSdk by
-    tasks.registering(Sync::class) {
+val robolectricSdk = configurations.create("robolectricSdk")
+val prepareRobolectricSdk =
+    tasks.register<Sync>("prepareRobolectricSdk") {
         from(robolectricSdk)
         into(layout.buildDirectory.dir("robolectric-sdk"))
     }
@@ -158,24 +160,24 @@ val trimPython =
 
 dependencies {
     robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7@jar")
-    implementation(platform("androidx.compose:compose-bom:2026.05.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.12.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-paging:2.8.5")
-    implementation("androidx.paging:paging-compose:3.4.2")
+    implementation("androidx.paging:paging-compose:3.5.3")
     ksp("androidx.room:room-compiler:2.8.5")
-    implementation("androidx.datastore:datastore-preferences:1.2.1")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
     wrapperAar("io.github.junkfood02.youtubedl-android:library:$wrapperVersion")
     implementation(files(trimPython))
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$wrapperVersion")
     // Local AARs lose Maven metadata. FFmpeg supplies the shared dependencies.
-    runtimeOnly("com.fasterxml.jackson.core:jackson-databind:2.11.1")
-    runtimeOnly("com.fasterxml.jackson.core:jackson-annotations:2.11.1")
+    runtimeOnly("com.fasterxml.jackson.core:jackson-databind:2.23.1")
+    runtimeOnly("com.fasterxml.jackson.core:jackson-annotations:2.23")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("junit:junit:4.13.2")
 }
