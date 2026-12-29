@@ -20,12 +20,14 @@ Paste a link or share it from another app. Preview a video, pick tracks from
 a playlist, or convert files already on your phone. Use Aster for media you
 have permission to save.
 
-## What's new in 0.4.0
+## What's new in 0.4.1
 
 - **ARM64 only.** This release requires a 64-bit ARM Android system. Phones
   running 32-bit Android cannot install this update.
 - **Optional metadata.** Choose individual tags and extra files under
   **Advanced options**, or save defaults in **Settings → Download metadata**.
+- **Playlist selection.** The picker now waits for the first saved entries
+  before showing results, fixing a blank list on first open.
 - **Playlist controls.** Expand a section by status, inspect failed entries
   and remove a finished or cancelled playlist without losing saved files.
 - **Faster browsing.** Aster reuses recent previews, pages large selections

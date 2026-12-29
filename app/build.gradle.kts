@@ -101,9 +101,9 @@ android {
         applicationId = "dev.aster"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
+        versionCode = 5
         buildConfigField("String", "ENGINE_SHA256", "\"$ytDlpSha256\"")
-        versionName = "0.4.0"
+        versionName = "0.4.1"
     }
     buildTypes {
         getByName("release") {
