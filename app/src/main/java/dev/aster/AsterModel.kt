@@ -242,6 +242,10 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun pickerPages(session: String, query: String) = flow {
+        // The first insert can race Room's initial empty query and observer registration.
+        // Start paging after the first commit, then let Room handle subsequent batches.
+        val ready = selection.first { it.session != session || it.loaded > 0 || it.complete }
+        if (ready.session != session) return@flow
         val cache = app.picker.await()
         emitAll(
             Pager(downloadWindow) {

@@ -5,6 +5,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,39 @@ class QueueTest {
             .build()
 
     private val row = Task(1, "https://example.org/a", "A", "site:a", Mode.Music, "", "playlist")
+
+    @Test
+    @Config(application = Aster::class)
+    fun pickerFirstPageWaitsForCommittedRows() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as Aster
+        val model = AsterModel(app)
+        val session = model.selection.value.session
+        val link = "https://example.org/playlist"
+        model.url.value = link
+        val entries = List(8) { Entry("Scene $it", "$link/$it", "clip$it") }
+        val source = Preview("Field Notes", "Studio", 0, null, entries, true)
+        val updates = Channel<List<String>>(Channel.UNLIMITED)
+        val presenter =
+            object : PagingDataPresenter<PickerRow>(coroutineContext.minusKey(Job)) {
+                override suspend fun presentPagingDataEvent(event: PagingDataEvent<PickerRow>) {
+                    updates.send(snapshot().items.map { it.entry.title })
+                }
+            }
+        val collect =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                model.pickerPages(session, "").collectLatest { presenter.collectFrom(it) }
+            }
+        try {
+            // The picker can be mounted well before the extractor delivers its first batch.
+            app.picker.await()
+            assertNull(withTimeoutOrNull(500) { updates.receive() })
+            assertTrue(model.selectVideos(link, source))
+            assertEquals(entries.map { it.title }, withTimeout(5000) { updates.receive() })
+            assertEquals(8, model.selection.value.count)
+        } finally {
+            collect.cancelAndJoin()
+        }
+    }
 
     @Test
     fun historyInvalidationTracksCompletedRows() = runBlocking {
@@ -69,6 +103,23 @@ class QueueTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    @Config(application = Aster::class)
+    fun pickerStopsWaitingForEmptyOrReplacedPlaylists() = runBlocking {
+        val model = AsterModel(RuntimeEnvironment.getApplication())
+        val session = model.selection.value.session
+        val old =
+            async(start = CoroutineStart.UNDISPATCHED) {
+                model.pickerPages(session, "").firstOrNull()
+            }
+        val next = PlaylistSelection()
+        model.selection.value = next
+        assertNull(withTimeout(5000) { old.await() })
+        model.selection.value = next.copy(complete = true)
+        withTimeout(5000) { model.pickerPages(next.session, "").first() }
+        Unit
     }
 
     @Test

@@ -540,7 +540,9 @@ internal fun ColumnScope.Playlist(
         item(key = "heading", contentType = "heading") { MediaHeading(media) }
         if (
             !loading &&
-                (changing || query != filter || pages.loadState.refresh is LoadState.Loading)
+                (changing ||
+                    query != filter ||
+                    (!failed && pages.loadState.refresh is LoadState.Loading))
         )
             item(key = "loading", contentType = "loading") {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -588,7 +590,7 @@ internal fun ColumnScope.Playlist(
                 pages.loadState.refresh is LoadState.NotLoading &&
                 query == filter
         )
-            item { Text("No matching items") }
+            item { Text(if (query.isEmpty()) "This playlist is empty." else "No matching items") }
         items(
             count = pages.itemCount,
             key = pages.itemKey { it.position },
