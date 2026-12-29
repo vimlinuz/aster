@@ -6,7 +6,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
-import androidx.room.Room
 import java.io.File
 import kotlinx.coroutines.*
 
@@ -21,18 +20,7 @@ val black = booleanPreferencesKey("black")
 val rateLimit = intPreferencesKey("rate")
 
 class Aster : Application() {
-    val queue by lazy {
-        Room.databaseBuilder(this, AsterDatabase::class.java, "aster.db")
-            .addMigrations(
-                upgradeQueue,
-                indexQueue,
-                playlistQueue,
-                metadataQueue,
-                playlistStatsIndex,
-            )
-            .build()
-            .queue()
-    }
+    val queue by lazy { AsterDatabase.builder(this, "aster.db").build().queue() }
     // Keep transient progress out of Room so it does not invalidate paging.
     val liveTransfers = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Task>>(emptyMap())
     internal val picker by lazy { scope.async { PickerDatabase.open(this@Aster).picker() } }

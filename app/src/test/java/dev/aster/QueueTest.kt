@@ -1,7 +1,6 @@
 package dev.aster
 
 import androidx.paging.*
-import androidx.room.Room
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
@@ -17,11 +16,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = android.app.Application::class, manifest = Config.NONE)
 class QueueTest {
     private fun open() =
-        Room.databaseBuilder(
-                RuntimeEnvironment.getApplication(),
-                AsterDatabase::class.java,
-                "test.db",
-            )
+        AsterDatabase.builder(RuntimeEnvironment.getApplication(), "test.db")
             .allowMainThreadQueries()
             .build()
 
@@ -204,17 +199,7 @@ class QueueTest {
             )
             db.version = 1
         }
-        val db =
-            Room.databaseBuilder(context, AsterDatabase::class.java, "legacy.db")
-                .addMigrations(
-                    upgradeQueue,
-                    indexQueue,
-                    playlistQueue,
-                    metadataQueue,
-                    playlistStatsIndex,
-                )
-                .allowMainThreadQueries()
-                .build()
+        val db = AsterDatabase.builder(context, "legacy.db").allowMainThreadQueries().build()
         val queue = db.queue()
         assertEquals(row, queue.next())
         val configured =

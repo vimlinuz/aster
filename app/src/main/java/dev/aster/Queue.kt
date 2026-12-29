@@ -1,7 +1,9 @@
 package dev.aster
 
+import android.content.Context
 import androidx.paging.PagingSource
 import androidx.room.*
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(
@@ -122,8 +124,12 @@ abstract class Queue {
     )
     abstract fun groups(active: Boolean, failed: Boolean): PagingSource<Int, Task>
 
-    @Query("SELECT * FROM Task WHERE stage='Completed' ORDER BY id")
-    abstract fun historyPages(): PagingSource<Int, Task>
+    // Read the indexed Task rows, but subscribe only to changes touching completed rows.
+    @RawQuery(observedEntities = [HistoryRevision::class])
+    protected abstract fun historyPages(query: RoomRawQuery): PagingSource<Int, Task>
+
+    fun historyPages() =
+        historyPages(RoomRawQuery("SELECT * FROM Task WHERE stage='Completed' ORDER BY id"))
 
     @Query("SELECT * FROM Task WHERE id=:id") abstract fun observeTask(id: Long): Flow<Task?>
 
@@ -314,9 +320,58 @@ abstract class Queue {
     }
 }
 
-@Database(entities = [Task::class, Archive::class], version = 6, exportSchema = false)
+@Entity data class HistoryRevision(@PrimaryKey val id: Int, val revision: Long)
+
+// Triggers run in the writer's transaction, including bulk deletes and playlist updates.
+private fun installHistoryTracking(db: SupportSQLiteDatabase) {
+    db.execSQL("INSERT INTO HistoryRevision VALUES (1, 0)")
+    fun track(event: String, condition: String) {
+        db.execSQL(
+            """CREATE TRIGGER history_$event AFTER $event ON Task WHEN $condition
+            BEGIN UPDATE HistoryRevision SET revision = revision + 1 WHERE id = 1; END"""
+        )
+    }
+    track("INSERT", "NEW.stage='Completed'")
+    track("UPDATE", "OLD.stage='Completed' OR NEW.stage='Completed'")
+    track("DELETE", "OLD.stage='Completed'")
+}
+
+private val historyTracking =
+    object : androidx.room.migration.Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE HistoryRevision (id INTEGER NOT NULL PRIMARY KEY, revision INTEGER NOT NULL)"
+            )
+            installHistoryTracking(db)
+        }
+    }
+
+@Database(
+    entities = [Task::class, Archive::class, HistoryRevision::class],
+    version = 7,
+    exportSchema = false,
+)
 abstract class AsterDatabase : RoomDatabase() {
     abstract fun queue(): Queue
+
+    companion object {
+        fun builder(context: Context, name: String) =
+            Room.databaseBuilder(context, AsterDatabase::class.java, name)
+                .addMigrations(
+                    upgradeQueue,
+                    indexQueue,
+                    playlistQueue,
+                    metadataQueue,
+                    playlistStatsIndex,
+                    historyTracking,
+                )
+                .addCallback(
+                    object : Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) =
+                            installHistoryTracking(db)
+                    }
+                )
+    }
 }
 
 val upgradeQueue =
