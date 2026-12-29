@@ -8,7 +8,7 @@ import org.json.JSONObject
 private val videoId = Regex("[A-Za-z0-9_-]{11}")
 
 // Only send a canonical video ID to YouTube. Keep playlist context and ambiguous links in yt-dlp.
-internal fun youtubePreview(url: String, fetch: (String) -> String = ::fetchEmbed): Preview? {
+internal fun youtubeVideoId(url: String): String? {
     if (!validUrl(url)) return null
     val uri = url.toUri()
     if (uri.port != -1 || "list" in uri.queryParameterNames) return null
@@ -28,7 +28,11 @@ internal fun youtubePreview(url: String, fetch: (String) -> String = ::fetchEmbe
                 }
             else -> null
         } ?: return null
-    if (!videoId.matches(id)) return null
+    return id.takeIf(videoId::matches)
+}
+
+internal fun youtubePreview(url: String, fetch: (String) -> String = ::fetchEmbed): Preview? {
+    val id = youtubeVideoId(url) ?: return null
     return try {
         val data = JSONObject(fetch(id))
         if (data.optString("type") != "video") return null

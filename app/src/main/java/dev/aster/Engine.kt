@@ -61,13 +61,16 @@ class YtDlpEngine(private val context: Context) : Engine {
         inspection: Deferred<Preview?>,
         allowed: suspend () -> Boolean,
     ) {
+        // A generic inspection already starts yt-dlp. Avoid competing with it for CPU
+        // and skip speculative startup altogether for playlists and failures.
+        if (youtubeVideoId(link) == null && inspection.await()?.playlist != false) return
         mediaTools
         workers.prepare(link, pipeline[1], inspection, allowed)
     }
 
     fun releaseWorkers() = workers.release()
 
-    private val previews = android.util.LruCache<String, Pair<Long, Preview>>(24)
+    private val previews = PreviewCache()
     private val initialized by lazy {
         // The wrapper only extracts yt-dlp on first install. Refresh old copies on upgrade.
         val engine = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
@@ -131,14 +134,7 @@ class YtDlpEngine(private val context: Context) : Engine {
             (Regex("ffmpeg version (\\S+)").find(ff)?.groupValues?.get(1) ?: "unknown")
     }
 
-    override fun inspect(url: String): Preview {
-        val cached = previews.get(url)
-        if (cached != null && android.os.SystemClock.elapsedRealtime() < cached.first)
-            return cached.second
-        return preview(url, false).also {
-            previews.put(url, (android.os.SystemClock.elapsedRealtime() + 120_000) to it)
-        }
-    }
+    override fun inspect(url: String): Preview = previews.get(url) { preview(url, false) }
 
     fun preview(url: String, enumerate: Boolean, processId: String? = null): Preview {
         require(validUrl(url))
@@ -147,6 +143,9 @@ class YtDlpEngine(private val context: Context) : Engine {
                 return it
             }
             youtubePreview(url)?.let {
+                return it
+            }
+            directPreview(url)?.let {
                 return it
             }
         }

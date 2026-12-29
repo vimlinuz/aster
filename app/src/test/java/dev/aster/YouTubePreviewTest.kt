@@ -15,6 +15,58 @@ class YouTubePreviewTest {
         """{"type":"video","title":"Clip","author_name":"Creator","thumbnail_url":"https://i.ytimg.com/cover.jpg"}"""
 
     @Test
+    fun equivalentVideoLinksReuseMetadataButKeepCurrentUrlAndPlaylistContext() {
+        val cache = PreviewCache()
+        val original = "https://youtu.be/$id"
+        val link = "https://www.youtube.com/watch?v=$id&t=31"
+        val first = cache.get(original) { youtubePreview(original) { response }!! }
+        val second = cache.get(link) { error("Duplicate network lookup") }
+        assertEquals(first.title, second.title)
+        assertEquals(link, second.entries.single().url)
+        val playlist =
+            cache.get("$link&list=PL123") { first.copy(playlist = true, entries = emptyList()) }
+        assertTrue(playlist.summary)
+    }
+
+    @Test
+    fun directFileNeedsMatchingContentTypeAndKeepsGenericIdentity() {
+        val link = "https://example.org/Evening%20rain.mp4"
+        val result = directPreview(link) { "video/mp4" }!!
+        assertEquals("Evening rain", result.title)
+        assertEquals(archiveKey("Generic", result.title, link), result.entries.single().key)
+        assertNull(directPreview(link) { "text/html" })
+        assertNull(directPreview(link) { throw IOException() })
+        assertNull(directPreview("$link?token=secret") { error("Unexpected probe") })
+        assertNull(directPreview("https://example.org/playlist") { error("Unexpected probe") })
+    }
+
+    @Test
+    fun directInspectionUsesOnlyHeadersAndDoesNotFollowRedirects() {
+        val server =
+            com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        server.createContext("/") { exchange ->
+            requests.add(exchange.requestMethod)
+            exchange.responseHeaders.add("Content-Type", "video/mp4")
+            exchange.responseHeaders.add("Location", "/clip.mp4")
+            exchange.sendResponseHeaders(
+                if (exchange.requestURI.path == "/clip.mp4") 200 else 302,
+                -1,
+            )
+            exchange.close()
+        }
+        server.start()
+        try {
+            val root = "http://127.0.0.1:${server.address.port}"
+            assertEquals("clip", directPreview("$root/clip.mp4")?.title)
+            assertNull(directPreview("$root/redirect.mp4"))
+            assertEquals(listOf("HEAD", "HEAD"), requests.toList())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun preservesOriginalLinkAndArchiveIdentity() {
         for (url in
             listOf(
@@ -111,7 +163,8 @@ class YouTubePreviewTest {
         assertTrue(isPlaylistCover(preview.thumbnail))
         assertEquals(
             "Clip",
-            youtubePlaylist(link, metadata = { html.replace("PL123", "PL456") }) { response }?.title,
+            youtubePlaylist(link, metadata = { html.replace("PL123", "PL456") }) { response }
+                ?.title,
         )
     }
 }
