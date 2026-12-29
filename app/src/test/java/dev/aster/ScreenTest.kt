@@ -417,6 +417,33 @@ class ScreenTest {
         settled()
         expand("Cancelled")
         awaitRow(first.title)
+        // Compare the exposed background beside the rounded summary and pinned header.
+        val summaryFrame = settled()
+        val heading =
+            compose.semanticsOwner.getAllSemanticsNodes(true).single {
+                it.config.contains(SemanticsProperties.Heading) &&
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text ->
+                        text.text == "Cancelled"
+                    } == true
+            }
+        val stack =
+            generateSequence(heading) { it.parent }
+                .first {
+                    it.config.contains(SemanticsActions.ScrollToIndex)
+                }
+        val bounds = stack.boundsInRoot
+        val scrollTo = requireNotNull(stack.config[SemanticsActions.ScrollToIndex].action)
+        check(scrollTo(5))
+        val pinned = settled()
+        check(!visible(first.title))
+        val y = bounds.top.toInt() + 2
+        for (x in listOf(bounds.left.toInt() + 2, bounds.right.toInt() - 3)) {
+            check(summaryFrame.getPixel(x, y) == pinned.getPixel(x, y)) {
+                "Row visible outside the pinned header at $x, $y"
+            }
+        }
+        check(scrollTo(0))
+        awaitRow(first.title)
         activity.onBackPressedDispatcher.onBackPressed()
         settled()
         tap(115f, 174f)

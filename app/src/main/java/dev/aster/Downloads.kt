@@ -470,6 +470,8 @@ private fun TransferContent(
     }
 }
 
+private val sectionTop = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+
 // Draw only the outer edges of each lazy item. The joined pieces share one outline
 // without measuring or composing the entire section.
 @Composable
@@ -483,7 +485,7 @@ private fun SectionPiece(
     val shape =
         when {
             first && last -> round
-            first -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            first -> sectionTop
             last -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
             else -> RectangleShape
         }
@@ -547,6 +549,13 @@ private fun PlaylistDetails(
             Triple(section, count, pages)
         }
     LazyColumn(
+        // A sticky header clips only itself. Mask rows sliding behind its top corners
+        // once the playlist summary has scrolled away.
+        modifier =
+            Modifier.graphicsLayer {
+                shape = sectionTop
+                clip = scroll.firstVisibleItemIndex > 0
+            },
         state = scroll,
         contentPadding = PaddingValues(bottom = if (mini) 200.dp else 108.dp),
     ) {
