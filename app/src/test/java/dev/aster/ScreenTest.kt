@@ -386,7 +386,9 @@ class ScreenTest {
         settled()
         val initialTop = downloadingTop()
         model.app.liveTransfers.value =
-            mapOf(first.id to first.copy(stage = Stage.Downloading, detail = "2MiB/s"))
+            mapOf(
+                first.id to first.copy(stage = Stage.Downloading, percent = 43, detail = "2MiB/s")
+            )
         awaitRow("↓ 2.0 MiB/s")
         check(downloadingTop() == initialTop)
         model.app.liveTransfers.value = emptyMap()
