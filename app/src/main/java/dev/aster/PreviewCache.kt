@@ -1,8 +1,8 @@
 package dev.aster
 
-import android.net.Uri
 import android.os.SystemClock
 import android.util.LruCache
+import androidx.core.net.toUri
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -31,7 +31,7 @@ internal class PreviewCache {
 // go through the normal extractor, which also handles manifests and site-specific URLs.
 internal fun directPreview(link: String, probe: (String) -> String? = ::mediaType): Preview? {
     if (!validUrl(link)) return null
-    val uri = Uri.parse(link)
+    val uri = link.toUri()
     if (uri.query != null || uri.fragment != null || uri.path?.endsWith('/') != false) return null
     val name = uri.lastPathSegment ?: return null
     val type =
