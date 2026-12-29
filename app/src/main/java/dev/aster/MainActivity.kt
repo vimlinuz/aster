@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -900,8 +901,7 @@ private fun PreviewCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val host =
-                remember(url) { android.net.Uri.parse(url).host.orEmpty().removePrefix("www.") }
+            val host = remember(url) { url.toUri().host.orEmpty().removePrefix("www.") }
             Text(
                 if (host == "youtu.be" || host == "youtube.com") "YouTube" else host,
                 Modifier.widthIn(max = 125.dp)

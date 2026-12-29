@@ -1,7 +1,6 @@
 package dev.aster
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +30,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.net.toUri
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -43,7 +44,7 @@ private fun IconSample(icon: LauncherIcon) {
         } else icon.drawable
     Spacer(
         Modifier.size(38.dp).drawWithCache {
-            val image = resources.getDrawable(resource, null)
+            val image = checkNotNull(ResourcesCompat.getDrawable(resources, resource, null))
             image.setBounds(0, 0, size.width.toInt(), size.height.toInt())
             onDrawBehind { image.draw(drawContext.canvas.nativeCanvas) }
         }
@@ -423,7 +424,7 @@ fun Mode.folderKey() = if (this == Mode.Music) musicFolder else videoFolder
 fun folderLabel(path: String, mode: Mode) =
     if (path.isEmpty()) mode.folder
     else
-        Uri.parse(path).lastPathSegment?.substringAfter(':')?.ifEmpty { "Selected storage" }
+        path.toUri().lastPathSegment?.substringAfter(':')?.ifEmpty { "Selected storage" }
             ?: "Selected folder"
 
 @Composable

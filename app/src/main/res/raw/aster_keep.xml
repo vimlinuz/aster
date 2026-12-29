@@ -1,0 +1,3 @@
+<?xml version="1.0"?>
+<!-- YoutubeDL.init reads this override through the wrapper library's resource ID. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/ytdlp"/>
