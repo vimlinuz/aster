@@ -116,3 +116,10 @@ internal suspend fun PickerDao.enqueueSelection(
         reader.async(Dispatchers.IO) { read(selection.session, positions).map { it.entry } }.await()
     }
 }
+
+internal fun playlistLoadingLabel(loaded: Int, total: Int?): String =
+    when {
+        loaded == 0 -> "Loading playlist…"
+        total != null && loaded < total -> "$loaded of $total loaded"
+        else -> "$loaded loaded…"
+    }

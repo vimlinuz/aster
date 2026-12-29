@@ -7,6 +7,14 @@ import org.junit.Test
 
 class CoreTest {
     @Test
+    fun playlistProgressHandlesUnknownAndStaleTotals() {
+        assertEquals("Loading playlist…", playlistLoadingLabel(0, null))
+        assertEquals("1 of 50 loaded", playlistLoadingLabel(1, 50))
+        assertEquals("49 loaded…", playlistLoadingLabel(49, null))
+        assertEquals("51 loaded…", playlistLoadingLabel(51, 50))
+    }
+
+    @Test
     fun onlyDebounceSmallLinkEdits() {
         val link = "https://youtu.be/Abc_123-456"
         assertFalse(isTypingEdit("", link))
