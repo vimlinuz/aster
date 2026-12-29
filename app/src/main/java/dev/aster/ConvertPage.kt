@@ -75,7 +75,7 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
         runCatching {
                 app.startActivity(
                     Intent.createChooser(
-                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                            intent,
                             null,
                         )
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -351,16 +351,12 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
                 result.name,
                 "Open file",
                 {
-                    launch(Intent(Intent.ACTION_VIEW).setDataAndType(result.uri, result.mime))
+                    launch(viewMedia(result.uri, result.mime))
                 },
             ) {
                 Row {
                     IconButton({
-                        launch(
-                            Intent(Intent.ACTION_SEND)
-                                .setType(result.mime)
-                                .putExtra(Intent.EXTRA_STREAM, result.uri)
-                        )
+                        launch(shareMedia(result.uri, result.mime))
                     }) {
                         Icon(Icons.Outlined.Share, "Share ${result.name}")
                     }

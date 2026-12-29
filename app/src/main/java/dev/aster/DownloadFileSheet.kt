@@ -74,7 +74,7 @@ internal fun DownloadFileSheet(
         runCatching {
                 context.startActivity(
                     Intent.createChooser(
-                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        intent,
                         null,
                     )
                 )
@@ -114,12 +114,10 @@ internal fun DownloadFileSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             QuickAction("Play", Icons.Outlined.PlayArrow, instant, primary = true) {
-                launch(Intent(Intent.ACTION_VIEW).setDataAndType(uri, task.mime))
+                launch(viewMedia(uri, task.mime))
             }
             QuickAction("Share", Icons.Outlined.Share, instant) {
-                launch(
-                    Intent(Intent.ACTION_SEND).setType(task.mime).putExtra(Intent.EXTRA_STREAM, uri)
-                )
+                launch(shareMedia(uri, task.mime))
             }
             QuickAction("Folder", Icons.Outlined.FolderOpen, instant) {
                 val folder =
@@ -136,11 +134,10 @@ internal fun DownloadFileSheet(
                             )
                         }
                 launch(
-                    Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(
-                            folder,
-                            DocumentsContract.Document.MIME_TYPE_DIR,
-                        )
+                    viewMedia(
+                        folder,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                    )
                 )
             }
             QuickAction(
