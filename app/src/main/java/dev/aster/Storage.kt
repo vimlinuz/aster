@@ -5,6 +5,8 @@ import android.content.ContentValues
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.util.Log
+import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -15,12 +17,25 @@ fun <T> publishNew(create: () -> T, rollback: (T) -> Unit, write: (T) -> Unit): 
         write(item)
         return item
     } catch (error: Exception) {
-        runCatching { rollback(item) }
+        try {
+            rollback(item)
+        } catch (cleanup: Exception) {
+            if (cleanup !== error) error.addSuppressed(cleanup)
+        }
         throw error
     }
 }
 
 class Storage(private val resolver: ContentResolver) {
+    private fun discardPending(uri: Uri) {
+        try {
+            delete(uri)
+        } catch (_: Exception) {
+            // A provider failure must not prevent cleanup of the remaining files.
+            Log.w("Aster", "Could not remove a pending media file")
+        }
+    }
+
     fun delete(uri: Uri): Boolean =
         if (uri.authority == MediaStore.AUTHORITY) resolver.delete(uri, null, null) > 0
         else DocumentsContract.deleteDocument(resolver, uri)
@@ -30,7 +45,7 @@ class Storage(private val resolver: ContentResolver) {
         val custom = task.destination.isNotEmpty()
         val uri =
             if (custom) {
-                val tree = Uri.parse(task.destination)
+                val tree = task.destination.toUri()
                 val parent =
                     DocumentsContract.buildDocumentUriUsingTree(
                         tree,
@@ -122,9 +137,13 @@ class Storage(private val resolver: ContentResolver) {
             if (partial != null && partial.length() > 0) {
                 // On interruption the normal downloader resumes the private part.
                 val part = File(directory, "media.${partial.extension}.part")
-                runCatching { partial.copyTo(part, bufferSize = 128 * 1024) }
+                try {
+                    partial.copyTo(part, bufferSize = 128 * 1024)
+                } catch (_: Exception) {
+                    Log.w("Aster", "Could not preserve a partial download for resume")
+                }
             }
-            runCatching { delete(pending) }
+            discardPending(pending)
         }
     }
 
@@ -135,7 +154,7 @@ class Storage(private val resolver: ContentResolver) {
         // Publish the primary file last and roll back only this attempt's outputs.
         return publishNew(
                 { mutableListOf<Uri>() },
-                { items -> items.forEach { runCatching { delete(it) } } },
+                { items -> items.forEach(::discardPending) },
             ) { created ->
                 fun save(file: File, suffix: String, mime: String, extra: Boolean) {
                     checkActive()

@@ -249,6 +249,18 @@ class CoreTest {
     }
 
     @Test
+    fun cleanupFailurePreservesPublicationError() {
+        val write = IOException("disk full")
+        val cleanup = IOException("provider unavailable")
+        val failure =
+            assertThrows(IOException::class.java) {
+                publishNew({ Unit }, { throw cleanup }) { throw write }
+            }
+        assertSame(write, failure)
+        assertSame(cleanup, failure.suppressed.single())
+    }
+
+    @Test
     fun failedPublicationProtectsExistingFile() {
         val dir = Files.createTempDirectory("aster").toFile()
         try {
