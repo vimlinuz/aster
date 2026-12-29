@@ -23,6 +23,55 @@ class QueueTest {
     private val row = Task(1, "https://example.org/a", "A", "site:a", Mode.Music, "", "playlist")
 
     @Test
+    fun historyInvalidationTracksCompletedRows() = runBlocking {
+        val db = open()
+        val queue = db.queue()
+        try {
+            queue.insert(List(1000) { row.copy(id = it + 1L, stage = Stage.Completed) })
+            val active = row.copy(id = 1001, stage = Stage.Downloading)
+            queue.insert(listOf(active, active.copy(id = 1002)))
+            suspend fun loaded(filter: DownloadFilter): PagingSource<Int, Task> {
+                val source = queue.pages(filter)
+                val page =
+                    source.load(PagingSource.LoadParams.Refresh(null, 48, true))
+                        as PagingSource.LoadResult.Page
+                assertEquals(48, page.data.size)
+                return source
+            }
+            suspend fun expectChange(
+                filter: DownloadFilter = DownloadFilter.Completed,
+                change: suspend () -> Unit,
+            ) {
+                val source = loaded(filter)
+                val invalidated = CompletableDeferred<Unit>()
+                source.registerInvalidatedCallback { invalidated.complete(Unit) }
+                change()
+                withTimeout(5000) { invalidated.await() }
+            }
+            // Wait for Downloads to receive each Task invalidation before checking History.
+            val history = loaded(DownloadFilter.Completed)
+            suspend fun activeWrite(write: suspend () -> Unit) {
+                expectChange(DownloadFilter.All, write)
+                assertFalse(history.invalid)
+            }
+            activeWrite { queue.transition(active.id, Stage.Downloading, "1 MB/s", 41) }
+            activeWrite { queue.transition(active.id, Stage.Downloading, "2 MB/s", 41) }
+            activeWrite { queue.pauseAll() }
+            activeWrite { queue.resumeAll() }
+            activeWrite { queue.transition(active.id, Stage.Processing) }
+            expectChange { queue.complete(active, "content://test/1") }
+            val renamed = queue.get(active.id)!!.copy(title = "Renamed")
+            expectChange { queue.update(renamed) }
+            expectChange { queue.remove(renamed) }
+            expectChange { queue.insert(listOf(renamed)) }
+            expectChange { queue.update(active) }
+            expectChange { queue.clearHistory() }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun pickerSearchAndQueueStayWindowedAndPreserveOrder() = runBlocking {
         val db = open()
         val temp = PickerDatabase.open(RuntimeEnvironment.getApplication())
@@ -197,6 +246,9 @@ class QueueTest {
             db.execSQL(
                 "INSERT INTO Task VALUES (1,'https://example.org/a','A','site:a','Music','','playlist','Queued','',-1,NULL,0)"
             )
+            db.execSQL(
+                "INSERT INTO Task VALUES (3,'https://example.org/a','A','site:a','Music','','playlist','Completed','',100,NULL,0)"
+            )
             db.version = 1
         }
         val db = AsterDatabase.builder(context, "legacy.db").allowMainThreadQueries().build()
@@ -214,7 +266,15 @@ class QueueTest {
         queue.pauseAll()
         assertNull(queue.next())
         queue.resumeAll()
+        val history = queue.historyPages()
+        val page =
+            history.load(PagingSource.LoadParams.Refresh(null, 48, true))
+                as PagingSource.LoadResult.Page
+        assertEquals(3L, page.data.single().id)
+        val invalidated = CompletableDeferred<Unit>()
+        history.registerInvalidatedCallback { invalidated.complete(Unit) }
         queue.complete(row, "content://media/test")
+        withTimeout(5000) { invalidated.await() }
         queue.clearHistory()
         assertEquals(configured, queue.next())
         assertTrue(queue.archived(row.key, row.mode, ""))
