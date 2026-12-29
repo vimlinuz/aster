@@ -372,6 +372,26 @@ class ScreenTest {
         runBlocking { queue.update(first.copy(stage = Stage.Downloading, percent = 43)) }
         awaitRow("Downloading")
         awaitRow(first.title)
+        fun downloadingTop() =
+            compose.semanticsOwner
+                .getAllSemanticsNodes(true)
+                .single {
+                    it.config.contains(SemanticsProperties.Heading) &&
+                        it.config.getOrNull(SemanticsProperties.Text)?.any { text ->
+                            text.text == "Downloading"
+                        } == true
+                }
+                .boundsInRoot
+                .top
+        settled()
+        val initialTop = downloadingTop()
+        model.app.liveTransfers.value =
+            mapOf(first.id to first.copy(stage = Stage.Downloading, detail = "2MiB/s"))
+        awaitRow("↓ 2.0 MiB/s")
+        check(downloadingTop() == initialTop)
+        model.app.liveTransfers.value = emptyMap()
+        settled()
+        check(!visible("↓ 2.0 MiB/s") && downloadingTop() == initialTop)
         runBlocking { queue.transition(first.id, Stage.Failed, DownloadFailure.Private.summary) }
         awaitRow("Failed")
         settled()

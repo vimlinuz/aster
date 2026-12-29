@@ -1,9 +1,13 @@
 package dev.aster
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -178,14 +182,30 @@ private fun RowScope.TransferLabel(saved: Task, current: State<Task>?, batchLabe
 @Composable
 private fun QueueSpeed(live: State<Map<Long, Task>>) {
     val total by remember(live) { derivedStateOf { combinedSpeed(live.value.values) } }
-    val speed = total ?: return
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.padding(bottom = 10.dp),
-    ) {
-        Icon(Icons.Outlined.Download, null, Modifier.size(16.dp), tint = palette.primary)
-        Text("$speed total", style = MaterialTheme.typography.labelMedium, color = palette.primary)
+    val instant = LocalReducedMotion.current
+    AnimatedContent(
+        targetState = total,
+        contentKey = { it != null },
+        contentAlignment = Alignment.CenterEnd,
+        transitionSpec = {
+            (fadeIn(tween(if (instant) 0 else 140)) togetherWith
+                    fadeOut(tween(if (instant) 0 else 140)))
+                .using(null)
+        },
+        label = "Queue speed",
+    ) { speed ->
+        if (speed != null) {
+            Text(
+                "↓ $speed",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.primary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier =
+                    Modifier.semantics { contentDescription = "Total download speed $speed" },
+            )
+        }
     }
 }
 
@@ -246,23 +266,35 @@ fun Downloads(
                 IconButton({ openDetail(null) }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to downloads")
                 }
-                Text("Playlist", Modifier.weight(1f), style = asterType.titleLarge)
+                Text("Playlist", style = asterType.titleLarge)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    if (live != null) QueueSpeed(live)
+                }
                 header?.let { PlaylistMenu(model, it, stats?.value?.get(it.batch)) }
             }
-        } else
-            Header(if (history) "History" else "Downloads") {
-                if (!history) {
-                    if (active)
-                        IconButton(model::pauseAll) {
-                            Icon(Icons.Outlined.PauseCircleOutline, "Pause all")
-                        }
-                    else if (list.paused)
-                        IconButton(model::resumeAll) {
-                            Icon(Icons.Outlined.PlayCircleOutline, "Resume all")
-                        }
+        } else if (history) Header("History")
+        else
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 68.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Downloads", style = MaterialTheme.typography.headlineMedium)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    if (live != null) QueueSpeed(live)
                 }
+                if (list.queued && !list.running)
+                    IconButton(model::start) {
+                        Icon(Icons.Outlined.PlayCircleOutline, "Resume queue")
+                    }
+                if (active)
+                    IconButton(model::pauseAll) {
+                        Icon(Icons.Outlined.PauseCircleOutline, "Pause all")
+                    }
+                else if (list.paused)
+                    IconButton(model::resumeAll) {
+                        Icon(Icons.Outlined.PlayCircleOutline, "Resume all")
+                    }
             }
-        if (live != null && list.running) QueueSpeed(live)
         if (parentId != null) {
             val expanded = selections[parentId] ?: setOf(PlaylistSection.Downloading)
             PlaylistDetails(
@@ -318,10 +350,6 @@ fun Downloads(
                             }
                         }
                     }
-                }
-            if (!history && list.queued && !list.running)
-                item(key = "resume", contentType = "resume") {
-                    TextButton(model::start) { Text("Resume queue") }
                 }
             if (states.refresh is LoadState.Error || states.prepend is LoadState.Error)
                 item(key = "retry", contentType = "retry") {
