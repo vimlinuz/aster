@@ -21,7 +21,7 @@ val black = booleanPreferencesKey("black")
 val rateLimit = intPreferencesKey("rate")
 
 class Aster : Application() {
-    val queue by lazy {
+    private val database by lazy {
         Room.databaseBuilder(this, AsterDatabase::class.java, "aster.db")
             .addMigrations(
                 upgradeQueue,
@@ -31,11 +31,22 @@ class Aster : Application() {
                 playlistStatsIndex,
             )
             .build()
-            .queue()
     }
+    val queue by lazy { database.queue() }
     // Keep transient progress out of Room so it does not invalidate paging.
     val liveTransfers = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Task>>(emptyMap())
-    internal val picker by lazy { scope.async { PickerDatabase.open(this@Aster).picker() } }
+    private val pickerDatabase = lazy { PickerDatabase.open(this) }
+    internal val picker by lazy { scope.async { pickerDatabase.value.picker() } }
+
+    // Simulated Android processes (including Robolectric) can terminate in a shared JVM.
+    // Real devices keep both databases open for the lifetime of the process.
+    override fun onTerminate() {
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+        if (pickerDatabase.isInitialized()) pickerDatabase.value.close()
+        database.close()
+        super.onTerminate()
+    }
+
     val engine by lazy { YtDlpEngine(this) }
     val storage by lazy { Storage(contentResolver) }
 

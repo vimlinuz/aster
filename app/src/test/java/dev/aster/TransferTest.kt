@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ResourcesMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Aster::class)
+@Config(sdk = [34], application = android.app.Application::class)
 // Isolate Compose frame callbacks from the other Robolectric screen tests.
 @ResourcesMode(ResourcesMode.Mode.NATIVE)
 class TransferTest {

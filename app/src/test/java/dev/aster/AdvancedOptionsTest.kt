@@ -21,7 +21,7 @@ import org.robolectric.*
 import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Aster::class, qualifiers = "w360dp-h800dp-mdpi")
+@Config(sdk = [34], application = android.app.Application::class, qualifiers = "w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 class AdvancedOptionsTest {
     @Test
