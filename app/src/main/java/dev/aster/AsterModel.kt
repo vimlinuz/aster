@@ -161,8 +161,7 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
         lookup = viewModelScope.launch {
             if (typing) delay(500)
             status.value = "Reading media…"
-            val inspection =
-                async(Dispatchers.IO) { runCatching { app.engine.inspect(link) }.getOrNull() }
+            val inspection = CompletableDeferred<Preview?>()
             launch(Dispatchers.IO) {
                 try {
                     app.engine.prepare(link, inspection) {
@@ -175,10 +174,17 @@ class AsterModel(application: Application) : AndroidViewModel(application) {
                     // independently.
                 }
             }
-            val result = inspection.await()
-            preview.value = result
-            status.value =
-                if (result == null) "Could not read media. Check the link and connection." else ""
+            try {
+                val result = withContext(Dispatchers.IO) { app.engine.inspect(link) }
+                inspection.complete(result)
+                preview.value = result
+                status.value = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                inspection.complete(null)
+                status.value = e.previewMessage()
+            }
         }
     }
 

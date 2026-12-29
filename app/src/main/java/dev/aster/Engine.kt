@@ -155,11 +155,9 @@ class YtDlpEngine(private val context: Context) : Engine {
                 .addCommands(listOf("--flat-playlist", "--yes-playlist", "--dump-single-json"))
         // An empty slice asks the extractor for playlist metadata without iterating its entries.
         if (!enumerate) request.addOption("--playlist-items", "1:0")
-        return parsePreview(
-            url,
-            JSONObject(YoutubeDL.execute(request, processId, false).out),
-            enumerate,
-        )
+        val response = YoutubeDL.execute(request, processId, false)
+        if (response.exitCode != 0) throw DownloadException(classifyFailure(response.err))
+        return parsePreview(url, JSONObject(response.out), enumerate)
     }
 
     fun discover(parent: Task, emit: (List<Entry>) -> Boolean) =
