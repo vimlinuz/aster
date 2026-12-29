@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/src/main/res/drawable-xxxhdpi/home_glass.jpg" alt="" width="112">
+  <img src="docs/aster.png" alt="" width="112">
 </p>
 <h1 align="center">Aster</h1>
 <p align="center">An Android GUI for yt-dlp with built-in audio and video conversion.</p>
