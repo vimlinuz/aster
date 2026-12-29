@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/aster.png" alt="" width="112">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/aster-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/aster.png">
+    <img src="docs/aster.png" alt="" width="112" height="112">
+  </picture>
 </p>
 <h1 align="center">Aster</h1>
 <p align="center">An Android GUI for yt-dlp with built-in audio and video conversion.</p>
