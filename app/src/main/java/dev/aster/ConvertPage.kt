@@ -42,11 +42,12 @@ private fun <T> Choices(
 internal fun ConvertPage(model: AsterModel, mini: Boolean) {
     val app = model.app
     val converter = app.conversions
-    val status by converter.status.collectAsStateWithLifecycle()
+    val status = converter.status.collectAsStateWithLifecycle()
     val recent by converter.recent.collectAsStateWithLifecycle(emptyList())
     val files by model.localFiles.collectAsStateWithLifecycle()
     val reading by model.readingFiles.collectAsStateWithLifecycle()
-    val busy = status?.running == true
+    val running by remember(status) { derivedStateOf { status.value?.running } }
+    val busy = running == true
     var mode by rememberSaveable { mutableStateOf(Mode.Music) }
     val audio = mode == Mode.Music
     var format by rememberSaveable(mode) { mutableStateOf(mode.extension) }
@@ -99,8 +100,9 @@ internal fun ConvertPage(model: AsterModel, mini: Boolean) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = if (mini) 180.dp else 100.dp),
     ) {
-        status?.let { state ->
+        if (running != null) {
             item {
+                val state = status.value ?: return@item
                 Surface(shape = round, color = glass, border = glassEdge) {
                     Column(
                         Modifier.fillMaxWidth().padding(16.dp),
