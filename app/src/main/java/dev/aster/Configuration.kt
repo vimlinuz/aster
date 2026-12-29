@@ -491,11 +491,45 @@ internal fun ColumnScope.Playlist(
         IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Spacer(Modifier.weight(1f))
         Text(
-            if (loading) "${selection.loaded} loaded" else "${selection.count} selected",
+            if (loading) playlistLoadingLabel(selection.loaded, media.total)
+            else if (failed) "${selection.loaded} loaded" else "${selection.count} selected",
             style = asterType.labelSmall,
         )
         IconToggleButton(options, { options = it }) {
             Icon(Icons.Outlined.Tune, "Playlist options")
+        }
+    }
+    if (loading) {
+        val total = media.total
+        if (selection.loaded > 0 && total != null && total > selection.loaded) {
+            LinearProgressIndicator(
+                progress = { selection.loaded.toFloat() / total },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else if (!LocalReducedMotion.current) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (selection.loaded == 0) {
+            var waiting by remember(selection.session) { mutableStateOf(false) }
+            LaunchedEffect(selection.session) {
+                delay(5000)
+                waiting = true
+            }
+            if (waiting)
+                Text(
+                    "Still waiting for the first videos. You can go back and try again.",
+                    style = asterType.bodySmall,
+                    color = palette.onSurfaceVariant,
+                )
+        }
+    } else if (failed) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (selection.loaded == 0) "Could not load the playlist."
+                else "Could not load more videos. Your selections are still here.",
+                Modifier.weight(1f),
+            )
+            TextButton(retry) { Text("Retry") }
         }
     }
     LazyColumn(
@@ -504,16 +538,12 @@ internal fun ColumnScope.Playlist(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "heading", contentType = "heading") { MediaHeading(media) }
-        if (loading || changing || query != filter || pages.loadState.refresh is LoadState.Loading)
+        if (
+            !loading &&
+                (changing || query != filter || pages.loadState.refresh is LoadState.Loading)
+        )
             item(key = "loading", contentType = "loading") {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-        if (failed)
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Could not load more videos.", Modifier.weight(1f))
-                    TextButton(retry) { Text("Retry") }
-                }
             }
         item(key = "options", contentType = "options") {
             Reveal(options) {
