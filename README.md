@@ -1,17 +1,71 @@
-# Aster
+<p align="center">
+  <img src="app/src/main/res/drawable-xxxhdpi/home_glass.jpg" alt="" width="112">
+</p>
+<h1 align="center">Aster</h1>
+<p align="center">An Android GUI for yt-dlp with built-in audio and video conversion.</p>
+<p align="center">
+  <a href="https://github.com/vimlinuz/aster/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/vimlinuz/aster"></a>
+  <a href="https://github.com/vimlinuz/aster/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/vimlinuz/aster/actions/workflows/android.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Aster source license" src="https://img.shields.io/github/license/vimlinuz/aster"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/vimlinuz/aster/releases/latest"><strong>Download the latest APK</strong></a> · Android 10+ · ARM64
+</p>
 
-Aster is a native Android downloader for media you have permission to save.
-Paste an HTTP(S) link or share text to Aster, inspect the preview, choose
-Music or Video, then confirm. No account, advertising, analytics or server
-operated by Aster is involved. Previewing a link contacts the source and
-may fetch artwork before you press Download.
+Paste a link or share it from another app. Preview a video, pick tracks from
+a playlist, or convert files already on your phone. Use Aster for media you
+have permission to save.
 
-## Install and build
+## What's new in 0.4.0
+
+- **ARM64 only.** This release requires a 64-bit ARM Android system. Phones
+  running 32-bit Android cannot install this update.
+- **Optional metadata.** Choose individual tags and extra files under
+  **Advanced options**, or save defaults in **Settings → Download metadata**.
+- **Playlist controls.** Expand a section by status, inspect failed entries
+  and remove a finished or cancelled playlist without losing saved files.
+- **Faster browsing.** Aster reuses recent previews, pages large selections
+  and keeps History from reloading on every active transfer update.
+- **Appearance.** Choose a light or dark launcher icon independently of the
+  app theme, or let it follow the system.
+
+## Screenshots
+
+| Home                                                                 | Media preview                                                              | Playlist selection                                                        |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| ![Light Home screen with the link field](docs/screenshots/home.webp) | ![Dark preview of the Field Notes playlist](docs/screenshots/preview.webp) | ![Choosing individual videos in light mode](docs/screenshots/picker.webp) |
+
+| Downloads                                                                            | Convert                                                               | Settings                                                            |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| ![Dark download queue with active and queued items](docs/screenshots/downloads.webp) | ![Local file conversion in light mode](docs/screenshots/convert.webp) | ![Appearance settings in dark mode](docs/screenshots/settings.webp) |
+
+Captured on a Samsung Galaxy A32 using sample media and simulated transfer progress.
+
+## Features
+
+- Save original audio or choose MP3, M4A or Opus. Download video as MP4 or MKV.
+- Search and select playlist entries while the rest of the list loads.
+- Pause a queue, retry failed items and open completed files from History.
+- Choose which tags, artwork, subtitles and extra files to save. Extras are off by default.
+- Convert local files with FFmpeg and switch between light, dark and AMOLED backgrounds.
+
+Aster has no accounts, ads, analytics or backend. Pasting a link can contact
+the source for details, artwork and stream information before you tap Download.
+
+## Install
+
+Open the [latest release](https://github.com/vimlinuz/aster/releases/latest)
+on your phone. Under **Assets**, download the file ending in `-arm64-v8a.apk`,
+open it and allow installation from your browser or file manager if prompted.
+For updates, install the new signed APK over the existing release. Let active
+transfers finish or pause them first because Android stops the app during an update.
 
 Aster requires Android 10 (API 29) or newer with **64-bit ARM** support
 and targets API 37. Each build produces one **arm64-v8a** APK with Python,
 QuickJS and FFmpeg. To check compatibility, run
 `adb shell getprop ro.product.cpu.abilist64` and look for `arm64-v8a`.
+
+## Build from source
 
 On x86_64 NixOS enable flakes and nix-command. Review the Android SDK terms
 before using this flake, which accepts the SDK license in its Nixpkgs import.
@@ -57,7 +111,7 @@ to `main` and pushes to `main`. It runs the version tests, Android unit
 tests, lint, a minified release build and the local media smoke test.
 Ordinary changes only run checks. Pull requests never receive signing secrets.
 
-Before the first public release, review the distribution requirements below.
+For release builds, review the distribution requirements below.
 Use a dedicated Android release keystore, keep a secure backup outside Git,
 and configure these GitHub Actions repository secrets under **Settings →
 Secrets and variables → Actions**.
@@ -75,11 +129,11 @@ on Linux. Use the same signing key for future updates. Local debug and
 optimized APKs use a different key and cannot update a release installation.
 
 To publish, change both literals in [app/build.gradle.kts](app/build.gradle.kts)
-in the same push. For example, set `versionName = "0.3.1"` and increase
-`versionCode` from 3 to 4. Use a fresh version name for each release.
-After checks pass on `main`, a separate job verifies the package, ARM64
-architecture and version, signs the APK and publishes `Aster-0.3.1-arm64-v8a.apk`
-and its `.sha256` checksum under tag `v0.3.1`. A suffix such as `-rc.1` marks a
+in the same push. Increase `versionCode` and choose a new semantic
+`versionName`. After checks pass on `main`, a separate job verifies the
+package, ARM64 architecture and version, signs the APK and publishes
+`Aster-<version>-arm64-v8a.apk` and its `.sha256` checksum under the
+matching `v<version>` tag. A suffix such as `-rc.1` marks a
 prerelease. If signing secrets are missing, configure them and rerun the
 failed release job while the unsigned artifact is available (three days),
 or rerun all jobs on the original push.
@@ -93,6 +147,8 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
 ## Using Aster
 
 - **Home** accepts pasted or shared links and loads a preview automatically.
+  Aster reuses recent previews for up to two minutes. For direct media
+  links, it checks the server's headers before falling back to yt-dlp.
   Single YouTube videos use oEmbed for the title, creator and thumbnail.
   Duration is omitted on this path. Downloads still use yt-dlp for format selection.
   YouTube playlists use the compact YouTube Music share metadata so custom
@@ -105,6 +161,7 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   to 20 as they arrive. Available items start selected. Once you change the
   selection or open download options, new arrivals stay unchecked. You can
   download the current selection before the rest of the list loads.
+  Loading progress and retry controls stay visible while you browse.
   The sliders there reveal search, invert selection and duplicate controls.
   Skip downloaded checks the archive for the final mode and destination.
 - **The sliders beside Download** open the configuration sheet. Choose a mode, format, quality,
@@ -116,9 +173,14 @@ The formatters and exclusions are configured in [treefmt.nix](treefmt.nix).
   is independent of these choices. Add to queue appends to a running queue or
   leaves an idle queue ready for Resume queue. Reopening Aster resumes pending work.
 - **Downloads** groups new playlists into cards. Open a card to browse its
-  videos and manage individual transfers. Pause, resume, retry or cancel a
-  group from its card. Cancelling keeps completed files. The Completed
-  filter and History show individual files.
+  entries in collapsible sections for downloading, queued, downloaded, failed,
+  paused, skipped and cancelled items. Pause, resume, retry or cancel the
+  group from its card. After remaining transfers finish or are cancelled,
+  open the playlist menu and choose **Remove playlist**. Saved files and
+  their History entries stay on the device.
+- **Failed downloads** show a short explanation. Open the item's three-dot
+  menu and choose **View error details** for more information. Retry a
+  single item or use the playlist's retry action for failed entries.
 - **Transfer details** show progress, speed and ETA when
   yt-dlp reports them. Downloads shows the combined speed of active transfers.
   Aster waits for an eligible connection when offline and retries transient
@@ -188,9 +250,8 @@ Equivalent `yt-dlp` flags:
 
 ### Shared download configuration
 
-All shared options live in one centralized configuration used by both modes,
-mirroring the existing desktop wrapper. Options must remain internally
-configurable without duplicating them per download mode.
+Both modes use these defaults. Network conditions, thermal limits and a
+configured speed limit can reduce the fragment count.
 
 ```text
 --concurrent-fragments 4
@@ -215,7 +276,7 @@ Source is under `app/src/main/java/dev/aster`.
   Downloads uses Room paging for the selected filter. The first load reads
   48 rows. Further pages contain 24 rows, with a prefetch distance of 10
   and a target window of 96 loaded rows. Scrolling back reloads evicted
-  pages. Live progress is tracked by task ID between stage changes.
+  pages. History refreshes when completed records change. Live progress is tracked by task ID between stage changes.
 - Queue defines Room tasks and a separate archive keyed by extractor and
   media ID, mode and destination. Generic IDs can be ambiguous, so those
   keys include a URL digest. The archive replaces separate text files.
@@ -303,7 +364,7 @@ yt-dlp and ABI set when upgrading. The first build downloads the pinned
 yt-dlp release from GitHub and verifies its SHA-256 before caching it
 for offline builds. Update both values in `app/build.gradle.kts` together.
 Aster replaces stale extracted copies on first engine use after an upgrade. Update
-Gradle with the wrapper task, check [AGP compatibility](https://developer.android.com/build/releases/agp-9-4-0-release-notes),
+Gradle with the wrapper task, check [AGP compatibility](https://developer.android.com/build/releases/gradle-plugin),
 and update Nixpkgs with `nix flake update nixpkgs`. Review flake.lock and
 rerun the build and tests.
 
@@ -325,6 +386,11 @@ progress, failed publication cleanup, Room recovery, playlist continuation,
 retry and independent archives. The media smoke test uses a generated CC0
 clip on loopback, the APK's yt-dlp and host FFmpeg. It checks MP3 output,
 MP4 stream codecs and HTTP range resume from an 8 KiB partial file.
-Android device behavior, real sites and artwork embedding remain unverified.
-The host UI smoke test renders the main tabs, playlist and download sheet
-with Robolectric at 360 × 800 dp. Physical device checks are still needed.
+The Robolectric smoke test renders the main tabs, playlist and download
+sheet at 360 × 800 dp.
+
+On a Galaxy A32 running Android 13, device checks covered navigation,
+playlist selection, MP4 and M4A downloads, MP3 conversion, recovery from
+a missing file, the Android share chooser and persistence after restart.
+These checks used local fixtures. They do not establish compatibility with
+every provider, Android release or device.
