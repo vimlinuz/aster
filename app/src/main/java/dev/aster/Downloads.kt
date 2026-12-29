@@ -42,24 +42,23 @@ import kotlinx.coroutines.flow.onEach
 private val downloadBar = Modifier.fillMaxWidth().height(3.dp)
 
 @Composable
-fun Transfer(
-    model: AsterModel,
-    saved: Task,
+internal fun Transfer(
+    live: State<Map<Long, Task>>?,
+    task: Task,
     batchLabel: String? = null,
     small: Boolean = false,
     scrolling: LazyListState? = null,
     actions: @Composable () -> Unit = {},
 ) {
-    val stage = saved.stage
-    val task =
-        if (stage.active) {
-            val live = model.app.liveTransfers.collectAsStateWithLifecycle()
-            val current by
-                remember(live, saved.id, stage) {
-                    derivedStateOf { live.value[saved.id]?.takeIf { it.stage == stage } }
-                }
-            current ?: saved
-        } else saved
+    val stage = task.stage
+    // Keep the card independent of progress ticks, including ticks from sibling downloads.
+    val current =
+        if (stage.active && live != null) {
+            remember(live, task) {
+                derivedStateOf { live.value[task.id]?.takeIf { it.stage == stage } ?: task }
+            }
+        } else null
+    val percent = current?.let { remember(it) { derivedStateOf { it.value.percent } } }
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -92,58 +91,21 @@ fun Transfer(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall,
             )
-            val details =
-                when {
-                    stage == Stage.Failed -> task.detail.ifBlank { "Failed" }
-                    small -> task.statusText
-                    else ->
-                        listOfNotNull(
-                                task.mode.name,
-                                task.extension.uppercase(),
-                                task.quality
-                                    ?.takeIf { it > 0 }
-                                    ?.let { if (task.mode == Mode.Music) "$it kbps" else "${it}p" },
-                                task.stageLabel,
-                            )
-                            .joinToString(" · ")
-                }
-            Text(
-                details,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (stage == Stage.Failed) palette.error else palette.onSurfaceVariant,
-            )
+            TransferDetails(task, small, current)
         }
-        if (small && task.percent >= 0)
-            Text(
-                "${task.percent}%",
-                color = palette.primary,
-                style = MaterialTheme.typography.labelMedium,
-            )
+        if (small) CompactPercent(task.percent, percent)
         if (!stage.active || small) actions()
     }
     if (stage.active) {
         Spacer(Modifier.height(8.dp))
-        if (task.percent < 0) {
-            val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-            if (state.isAtLeast(Lifecycle.State.STARTED)) LinearProgressIndicator(downloadBar)
-            else Spacer(downloadBar)
-        } else SmoothProgress(task.percent / 100f, downloadBar)
+        TransferBar(task.percent, percent)
         if (!small) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    listOfNotNull(
-                            batchLabel,
-                            if (task.percent >= 0) "${task.percent}%" else null,
-                            task.detail.takeIf { stage != Stage.Processing && it.isNotBlank() },
-                        )
-                        .joinToString(" · "),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                )
+                TransferLabel(task, current, batchLabel)
                 actions()
             }
         }
@@ -151,9 +113,72 @@ fun Transfer(
 }
 
 @Composable
-private fun QueueSpeed(model: AsterModel) {
-    val live by model.app.liveTransfers.collectAsStateWithLifecycle()
-    val speed = combinedSpeed(live.values) ?: return
+private fun TransferDetails(saved: Task, small: Boolean, current: State<Task>?) {
+    val stage = saved.stage
+    val task = if (small || stage == Stage.Processing) current?.value ?: saved else saved
+    val details =
+        when {
+            stage == Stage.Failed -> task.detail.ifBlank { "Failed" }
+            small -> task.statusText
+            else ->
+                listOfNotNull(
+                        task.mode.name,
+                        task.extension.uppercase(),
+                        task.quality
+                            ?.takeIf { it > 0 }
+                            ?.let { if (task.mode == Mode.Music) "$it kbps" else "${it}p" },
+                        task.stageLabel,
+                    )
+                    .joinToString(" · ")
+        }
+    Text(
+        details,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (stage == Stage.Failed) palette.error else palette.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun CompactPercent(saved: Int, current: State<Int>?) {
+    val percent = current?.value ?: saved
+    if (percent >= 0)
+        Text(
+            "${percent}%",
+            color = palette.primary,
+            style = MaterialTheme.typography.labelMedium,
+        )
+}
+
+@Composable
+private fun TransferBar(saved: Int, current: State<Int>?) {
+    val percent = current?.value ?: saved
+    if (percent < 0) {
+        val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        if (state.isAtLeast(Lifecycle.State.STARTED)) LinearProgressIndicator(downloadBar)
+        else Spacer(downloadBar)
+    } else SmoothProgress(percent / 100f, downloadBar)
+}
+
+@Composable
+private fun RowScope.TransferLabel(saved: Task, current: State<Task>?, batchLabel: String?) {
+    val task = current?.value ?: saved
+    val stage = task.stage
+    Text(
+        listOfNotNull(
+                batchLabel,
+                if (task.percent >= 0) "${task.percent}%" else null,
+                task.detail.takeIf { stage != Stage.Processing && it.isNotBlank() },
+            )
+            .joinToString(" · "),
+        Modifier.weight(1f),
+        style = MaterialTheme.typography.labelSmall,
+    )
+}
+
+@Composable
+private fun QueueSpeed(live: State<Map<Long, Task>>) {
+    val total by remember(live) { derivedStateOf { combinedSpeed(live.value.values) } }
+    val speed = total ?: return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -186,6 +211,7 @@ fun Downloads(
     val list =
         if (history) QueueStatus()
         else model.queueStatus.collectAsStateWithLifecycle(QueueStatus()).value
+    val live = if (history) null else model.app.liveTransfers.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<Task?>(null) }
     var filter by
         rememberSaveable(history) {
@@ -199,12 +225,11 @@ fun Downloads(
     BackHandler(detail != null) { openDetail(null) }
     PlaylistNavigation(detail, { it != null }) { parentId ->
         var header by remember(parentId) { mutableStateOf(opened?.takeIf { it.id == parentId }) }
-        val stats =
-            if (history) emptyMap()
+        val stats: State<Map<String, PlaylistStats>>? =
+            if (history) null
             else
                 remember(model, parentId) { model.playlistStats(parentId) }
                     .collectAsStateWithLifecycle(emptyMap())
-                    .value
         val active = list.running || list.queued
         if (parentId != null) {
             val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -222,7 +247,7 @@ fun Downloads(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to downloads")
                 }
                 Text("Playlist", Modifier.weight(1f), style = asterType.titleLarge)
-                header?.let { PlaylistMenu(model, it, stats[it.batch]) }
+                header?.let { PlaylistMenu(model, it, stats?.value?.get(it.batch)) }
             }
         } else
             Header(if (history) "History" else "Downloads") {
@@ -237,15 +262,16 @@ fun Downloads(
                         }
                 }
             }
-        if (!history && list.running) QueueSpeed(model)
+        if (live != null && list.running) QueueSpeed(live)
         if (parentId != null) {
             val expanded = selections[parentId] ?: setOf(PlaylistSection.Downloading)
             PlaylistDetails(
                 model,
                 parentId,
                 header,
-                stats[header?.batch],
+                stats?.value?.get(header?.batch),
                 list,
+                live,
                 mini,
                 expanded,
                 toggle = { section ->
@@ -352,7 +378,11 @@ fun Downloads(
                 }
                 if (task.cursor != null) {
                     Box(if (instant) Modifier else Modifier.animateItem(fadeInSpec = null)) {
-                        PlaylistCard(model, task, stats[task.batch]) {
+                        val counts by
+                            remember(stats, task.batch) {
+                                derivedStateOf { stats?.value?.get(task.batch) }
+                            }
+                        PlaylistCard(model, task, counts) {
                             opened = task
                             openDetail(task.id)
                         }
@@ -362,7 +392,8 @@ fun Downloads(
                 TransferCard(
                     model,
                     task,
-                    list,
+                    list.labelFor(task),
+                    live,
                     overviewScroll,
                     if (instant || history) Modifier else Modifier.animateItem(fadeInSpec = null),
                 ) {
@@ -389,11 +420,14 @@ fun Downloads(
     }
 }
 
+private fun QueueStatus.labelFor(task: Task) = if (task.id == currentId) batchLabel else null
+
 @Composable
 private fun TransferCard(
     model: AsterModel,
     task: Task,
-    list: QueueStatus,
+    batchLabel: String?,
+    live: State<Map<Long, Task>>?,
     scroll: LazyListState,
     modifier: Modifier,
     delete: () -> Unit,
@@ -407,7 +441,7 @@ private fun TransferCard(
             else glassEdge,
         modifier = modifier.fillMaxWidth(),
     ) {
-        TransferContent(model, task, list, scroll, 14.dp, delete)
+        TransferContent(model, task, batchLabel, live, scroll, 14.dp, delete)
     }
 }
 
@@ -415,7 +449,8 @@ private fun TransferCard(
 private fun TransferContent(
     model: AsterModel,
     task: Task,
-    list: QueueStatus,
+    batchLabel: String?,
+    live: State<Map<Long, Task>>?,
     scroll: LazyListState,
     vertical: Dp,
     delete: () -> Unit,
@@ -425,9 +460,9 @@ private fun TransferContent(
         else Modifier.animateContentSize(tween(210))
     Column(motion.padding(horizontal = 14.dp, vertical = vertical)) {
         Transfer(
-            model,
+            live,
             task,
-            if (task.id == list.currentId) list.batchLabel else null,
+            batchLabel,
             scrolling = scroll,
         ) {
             TransferActions(model, task, delete)
@@ -491,6 +526,7 @@ private fun PlaylistDetails(
     parent: Task?,
     stats: PlaylistStats?,
     list: QueueStatus,
+    live: State<Map<Long, Task>>?,
     mini: Boolean,
     expanded: Set<PlaylistSection>,
     toggle: (PlaylistSection) -> Unit,
@@ -563,7 +599,9 @@ private fun PlaylistDetails(
                     last = index == count - 1,
                 ) {
                     if (task != null) {
-                        TransferContent(model, task, list, scroll, 10.dp) { delete(task) }
+                        TransferContent(model, task, list.labelFor(task), live, scroll, 10.dp) {
+                            delete(task)
+                        }
                     } else if (states.hasError) {
                         TextButton(
                             pages::retry,

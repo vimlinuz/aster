@@ -340,7 +340,7 @@ private fun ActiveIndicator(model: AsterModel, row: Task, modifier: Modifier) {
         shadowElevation = 4.dp,
     ) {
         Column(Modifier.padding(10.dp)) {
-            Transfer(model, row, small = true) {
+            Transfer(model.app.liveTransfers.collectAsStateWithLifecycle(), row, small = true) {
                 if (row.stage != Stage.Publishing)
                     IconButton({ model.change(row, Stage.Paused) }) {
                         Icon(Icons.Outlined.Pause, "Pause")
